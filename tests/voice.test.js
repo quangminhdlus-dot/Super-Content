@@ -120,6 +120,26 @@ test("private idea titles use the full transcript and never send a search to You
   assert.equal(calls[0].body.tools, undefined);
 });
 
+test("roadmaps keep spoken excerpts and order, and require review for replacement or missing text", async () => {
+  const original = "Đầu tiên nghiên cứu thị trường. Sau đó xây dựng sản phẩm.";
+  const phases = [{ title: "Nghiên cứu thị trường", note: "Đầu tiên nghiên cứu thị trường." }, { title: "Xây dựng sản phẩm", note: "Sau đó xây dựng sản phẩm." }];
+  const draft = { status: "ready", intent: "append", phases };
+  const service = createVoiceService({ key: "test-only", fetcher: async (_url, options) => {
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.input, original);
+    assert.equal(payload.text.format.strict, true);
+    return Response.json({ status: "completed", output: [{ content: [{ type: "output_text", text: JSON.stringify(draft) }] }] });
+  } });
+  assert.deepEqual(await service.extractRoadmap(original), { purpose: "roadmap", ...draft });
+  draft.intent = "replace";
+  assert.equal((await service.extractRoadmap(original)).status, "review");
+  draft.intent = "append";
+  draft.phases = phases.slice(1);
+  assert.equal((await service.extractRoadmap(original)).status, "review");
+  draft.phases = [{ title: "Bịa", note: "Nội dung không có trong bản chép" }];
+  assert.deepEqual((await service.extractRoadmap(original)).phases, []);
+});
+
 test("rejects mislabeled, empty and oversized audio; exposes no provider diagnostics", async () => {
   for (const [bytes, type] of [
     [webm, "audio/mp4"],
