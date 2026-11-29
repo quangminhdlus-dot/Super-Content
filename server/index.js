@@ -151,9 +151,11 @@ export function createResearchServer({
                 "Dữ liệu biên tập không hợp lệ.",
               );
             }
-            result = voiceOperation === "title"
-              ? await voice.suggestTitle(input?.original, controller.signal)
-              : await voice.polish(input?.original, controller.signal);
+            if (voiceOperation === "title") {
+              result = input?.purpose === "idea"
+                ? await voice.suggestIdeaTitle(input.original, controller.signal)
+                : await voice.suggestTitle(input?.original, controller.signal);
+            } else result = await voice.polish(input?.original, controller.signal);
           }
           if (!controller.signal.aborted) reply(200, result);
         } finally {

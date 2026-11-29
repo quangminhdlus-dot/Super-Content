@@ -105,6 +105,21 @@ test("creates three distinct curiosity titles with formula and no invented YouTu
   assert.deepEqual(result.research.examples, []);
 });
 
+test("private idea titles use the full transcript and never send a search to YouTube", async () => {
+  const input = "Tôi muốn bắt đầu bằng một ví dụ khá dài. Mục tiêu thật sự là lập lịch hỏi thăm khách hàng.";
+  const calls = [];
+  const service = createVoiceService({ key: "test-only", youtubeKey: "configured", fetcher: async (url, options) => {
+    calls.push({ url, body: JSON.parse(options.body) });
+    return Response.json({ status: "completed", output: [{ content: [{ type: "output_text", text: "Lập lịch hỏi thăm khách hàng" }] }] });
+  } });
+  assert.deepEqual(await service.suggestIdeaTitle(input), { title: "Lập lịch hỏi thăm khách hàng", purpose: "idea" });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /\/responses$/);
+  assert.equal(calls[0].body.input, input);
+  assert.equal(calls[0].body.store, false);
+  assert.equal(calls[0].body.tools, undefined);
+});
+
 test("rejects mislabeled, empty and oversized audio; exposes no provider diagnostics", async () => {
   for (const [bytes, type] of [
     [webm, "audio/mp4"],
@@ -200,6 +215,11 @@ test("voice HTTP routes enforce CORS, verified auth and size limits before AI", 
         calls++;
         return { title: "Tiêu đề gợi ý" };
       },
+      suggestIdeaTitle: async original => {
+        assert.equal(original, "Xin chào");
+        calls++;
+        return { title: "Tiêu đề riêng tư", purpose: "idea" };
+      },
     },
   });
   server.listen(0, "127.0.0.1");
@@ -263,6 +283,12 @@ test("voice HTTP routes enforce CORS, verified auth and size limits before AI", 
     body: JSON.stringify({ original: "Xin chào" }),
   });
   assert.deepEqual(await title.json(), { title: "Tiêu đề gợi ý" });
+  const idea = await fetch(base + "/title", {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ original: "Xin chào", purpose: "idea" }),
+  });
+  assert.deepEqual(await idea.json(), { title: "Tiêu đề riêng tư", purpose: "idea" });
   assert.equal(
     (
       await fetch(base + "/transcribe", {
@@ -273,5 +299,5 @@ test("voice HTTP routes enforce CORS, verified auth and size limits before AI", 
     ).status,
     413,
   );
-  assert.equal(calls, 3);
+  assert.equal(calls, 4);
 });
