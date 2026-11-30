@@ -99,6 +99,8 @@ export function createResearchServer({
             503,
           );
         const release = reserveVoice(user.id, voiceOperation);
+        const started = performance.now();
+        let providerStarted, outcome = "DISCONNECTED", purpose = voiceOperation;
         const controller = new AbortController();
         const disconnect = () => {
           if (!res.writableEnded) controller.abort();
@@ -131,13 +133,14 @@ export function createResearchServer({
           }
           const body = Buffer.concat(chunks);
           let result;
-          if (voiceOperation === "transcribe")
+          if (voiceOperation === "transcribe") {
+            providerStarted = performance.now();
             result = await voice.transcribe(
               body,
               req.headers["content-type"],
               controller.signal,
             );
-          else {
+          } else {
             if (
               req.headers["content-type"]?.split(";")[0] !== "application/json"
             )
@@ -151,7 +154,9 @@ export function createResearchServer({
                 "Dữ liệu biên tập không hợp lệ.",
               );
             }
+            providerStarted = performance.now();
             if (voiceOperation === "title") {
+              if (["roadmap", "idea"].includes(input?.purpose)) purpose = input.purpose;
               result = input?.purpose === "roadmap"
                 ? await voice.extractRoadmap(input.original, controller.signal)
                 : input?.purpose === "idea"
@@ -159,8 +164,15 @@ export function createResearchServer({
                   : await voice.suggestTitle(input?.original, controller.signal);
             } else result = await voice.polish(input?.original, controller.signal);
           }
-          if (!controller.signal.aborted) reply(200, result);
+          if (!controller.signal.aborted) { outcome = "OK"; reply(200, result); }
+        } catch (error) {
+          outcome = error instanceof ResearchError ? error.code : "ERROR";
+          throw error;
         } finally {
+          const end = performance.now();
+          console.info(JSON.stringify({ event: "voice_timing", purpose, outcome,
+            body_ms: Math.round((providerStarted ?? end) - started),
+            provider_ms: providerStarted == null ? null : Math.round(end - providerStarted) }));
           res.off("close", disconnect);
           release();
         }
