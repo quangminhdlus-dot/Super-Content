@@ -58,7 +58,9 @@ export function createResearchServer({
           ? "polish"
           : req.url === "/api/voice/title"
             ? "title"
-            : null;
+            : req.url === "/api/voice/calendar_event"
+              ? "calendar_event"
+              : null;
     const step = req.url?.match(
       /^\/api\/research\/jobs\/([0-9a-f-]{36})\/step$/,
     );
@@ -162,6 +164,8 @@ export function createResearchServer({
                 : input?.purpose === "idea"
                   ? await voice.suggestIdeaTitle(input.original, controller.signal)
                   : await voice.suggestTitle(input?.original, controller.signal);
+            } else if (voiceOperation === "calendar_event") {
+              result = await voice.extractCalendar(input?.original, input?.timezone, controller.signal);
             } else result = await voice.polish(input?.original, controller.signal);
           }
           if (!controller.signal.aborted) { outcome = "OK"; reply(200, result); }
