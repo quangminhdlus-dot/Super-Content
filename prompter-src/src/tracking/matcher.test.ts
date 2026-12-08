@@ -1,0 +1,21 @@
+import {describe,it,expect} from 'vitest';
+import {Tracker,segmentScript,normalize,lexical} from './matcher';
+const script=segmentScript('Bạn là những gì bạn ăn. Hãy chọn thực phẩm lành mạnh mỗi ngày. Tôi không biết ngày mai như thế nào nhưng tôi sẽ nỗ lực hết mình. Cảm ơn bạn đã lắng nghe.');
+describe('Theo dõi tiếng Việt',()=>{
+  it('giữ vị trí ký tự của từng câu và đoạn xuống dòng',()=>{const text='  Xin chào bạn.\nChúng ta bắt đầu!';const s=segmentScript(text);expect(s).toHaveLength(2);expect(text.slice(s[1].start,s[1].end)).toBe(s[1].text)});
+  it('chuẩn hóa tiếng Việt có dấu và dấu câu',()=>expect(normalize('Đừng, bỏ LỠ!')).toBe('dung bo lo'));
+  it('câu trùng khớp xác nhận đúng câu',()=>{const t=new Tracker();expect(t.evaluate(script[1].text,true,script)).toMatchObject({accepted:true,index:1})});
+  it('thay đổi một vài từ',()=>{const t=new Tracker();expect(t.evaluate('Bạn chính là những gì bạn ăn vào',true,script)).toMatchObject({accepted:true,index:0})});
+  it('ngữ nghĩa mạnh hỗ trợ câu diễn đạt lại (điểm mô hình được tiêm để kiểm tra chính sách)',()=>{const t=new Tracker();const d=t.evaluate('Tôi mặc kệ ngày mai như thế nào việc của tôi là nỗ lực hết mình',true,script,{0:.19,1:.22,2:.96,3:.18});expect(d).toMatchObject({accepted:true,index:2})});
+  it('lời nói ngoài kịch bản không gây cuộn',()=>{const t=new Tracker();expect(t.evaluate('Chiếc xe màu tím đang đậu trước sân',true,script).accepted).toBe(false);expect(t.position).toBe(0)});
+  it('câu đọc lặp không làm tiến sang câu tiếp theo',()=>{const t=new Tracker();t.evaluate(script[1].text,true,script);expect(t.evaluate(script[1].text,true,script)).toMatchObject({accepted:false,index:1})});
+  it('cho phép bỏ qua một câu trong cửa sổ gần',()=>{const t=new Tracker();expect(t.evaluate(script[2].text,true,script)).toMatchObject({accepted:true,index:2})});
+  it('không nhảy đến một câu trùng khớp ở xa',()=>{const s=segmentScript('Mở đầu bài nói. Một nội dung mới. Hai điều quan trọng. Ba cơ hội khác. Bốn lựa chọn tốt. Chúng ta cùng khám phá đại dương xanh.');const t=new Tracker();expect(t.evaluate(s[5].text,true,s).accepted).toBe(false)});
+  it('câu giống nhau ưu tiên vị trí gần thay vì ở xa',()=>{const s=segmentScript('Bạn là những gì bạn ăn. Một nội dung khác. Tiếp tục câu chuyện mới. Bạn là những gì bạn ăn.');const t=new Tracker();expect(t.evaluate(s[0].text,true,s)).toMatchObject({accepted:true,index:0})});
+  it('dừng giữa câu và im lặng không tự tiến',()=>{const t=new Tracker();expect(t.evaluate('tôi không',false,script).accepted).toBe(false);expect(t.evaluate('',true,script).accepted).toBe(false);expect(t.position).toBe(0)});
+  it('hai kết quả tạm thời khác nhau mới được xác nhận',()=>{const t=new Tracker();expect(t.evaluate('Hãy chọn thực phẩm lành mạnh',false,script).accepted).toBe(false);expect(t.evaluate('Hãy chọn thực phẩm lành mạnh',false,script).accepted).toBe(false);expect(t.evaluate(script[1].text,false,script)).toMatchObject({accepted:true,index:1})});
+  it('đồng bộ thủ công xóa lịch sử xác nhận',()=>{const t=new Tracker();t.evaluate(script[1].text,true,script);t.reset(2);expect(t.evaluate(script[2].text,true,script)).toMatchObject({accepted:true,index:2})});
+  it('độ tin cậy thấp và điểm mơ hồ giữ nguyên',()=>{const t=new Tracker();expect(t.evaluate('Tôi muốn nói về chuyện khác hôm nay',true,script,{0:.66,1:.65,2:.64})).toMatchObject({accepted:false,index:0})});
+  it('đối sánh từ không chỉ đếm từ khóa rời rạc',()=>expect(lexical('mỗi ngày ăn lành mạnh','mạnh lành ăn ngày mỗi')).toBeLessThan(.6));
+  it('giả thuyết dài qua nhiều câu bám câu cuối đang nói',()=>{const t=new Tracker();expect(t.evaluate(script.slice(0,3).map(s=>s.text).join(' '),true,script)).toMatchObject({accepted:true,index:2})});
+});

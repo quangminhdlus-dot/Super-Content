@@ -1,0 +1,41 @@
+{
+  "name": "super-prompter",
+  "private": true,
+  "version": "1.2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc -b && vite build",
+    "build:web": "tsc -b && vite build --mode web --outDir dist-web && node scripts/prepare-web-pwa.mjs",
+    "build:cloudflare": "node scripts/build-cloudflare.mjs",
+    "test": "vitest run",
+    "test:db": "node --test supabase/test-prompter.mjs",
+    "test:e2e": "playwright test",
+    "preview": "vite preview --host 127.0.0.1 --port 5173",
+    "test:web-ui": "node scripts/test-web-ui.mjs",
+    "test:format-sync": "node scripts/test-format-sync.mjs"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^3.8.1",
+    "@lexical/react": "0.53.0",
+    "@supabase/supabase-js": "2.99.0",
+    "idb": "^8.0.3",
+    "lexical": "0.53.0",
+    "lucide-react": "^0.468.0",
+    "parse5": "8.0.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "packageManager": "pnpm@11.25.0",
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.17",
+    "@playwright/test": "^1.56.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "fake-indexeddb": "^6.0.0",
+    "typescript": "~5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.2.0"
+  }
+}

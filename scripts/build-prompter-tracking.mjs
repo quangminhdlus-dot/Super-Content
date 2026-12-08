@@ -6,7 +6,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 const app=fileURLToPath(new URL('../',import.meta.url));
-const root=path.resolve(process.argv[2]||path.join(app,'../capture-quality'));
+const root=path.resolve(process.argv[2]||path.join(app,'prompter-src'));
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const read=p=>readFile(p,'utf8').then(s=>s.replaceAll('\r\n','\n'));
 const protectedSources=JSON.parse(await read(new URL('./prompter-protected-sources.json',import.meta.url)));
@@ -17,7 +17,7 @@ await writeFile(path.join(root,'src/tracking/guide.ts'),`export * from '${policy
 const require=createRequire(path.join(root,'package.json'));
 const {build}=await import(pathToFileURL(require.resolve('vite')));
 const outDir=path.join(root,'dist-embedded');
-await build({configFile:path.join(root,'vite.config.ts'),root,mode:'web',publicDir:false,envPrefix:'SUPER_CONTENT_EMBED_UNUSED_',define:{'import.meta.env.BASE_URL':JSON.stringify('./prompter/')},build:{outDir,emptyOutDir:false,sourcemap:false,rollupOptions:{input:path.join(root,'src/hosted.tsx'),preserveEntrySignatures:'strict',output:{entryFileNames:'runtime.js'}},minify:'esbuild'}});
+await build({configFile:path.join(root,'vite.config.ts'),root,mode:'web',publicDir:false,envPrefix:'SUPER_CONTENT_EMBED_UNUSED_',define:{'import.meta.env.BASE_URL':JSON.stringify('./prompter/')},esbuild:{tsconfigRaw:{compilerOptions:{target:'es2022',useDefineForClassFields:true}}},build:{outDir,emptyOutDir:false,sourcemap:false,rollupOptions:{input:path.join(root,'src/hosted.tsx'),preserveEntrySignatures:'strict',output:{entryFileNames:'runtime.js'}},minify:'esbuild'}});
 const runtime=await read(path.join(outDir,'runtime.js'));
 const semantic=runtime.match(/semantic\.worker-[\w-]+\.js/)[0];
 await copyFile(path.join(outDir,'runtime.js'),path.join(app,'public/prompter/runtime.js'));
