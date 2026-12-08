@@ -1,0 +1,11 @@
+import {it,expect,vi,afterEach} from 'vitest';
+import {LocalSpeech} from './local';
+afterEach(()=>vi.unstubAllGlobals());
+it('dịch vụ cục bộ không khả dụng: báo lỗi trước khi mở micro',async()=>{vi.stubGlobal('fetch',vi.fn().mockRejectedValue(new TypeError('network')));const gum=vi.fn();vi.stubGlobal('navigator',{mediaDevices:{getUserMedia:gum}});const cb={result:vi.fn(),status:vi.fn(),fatal:vi.fn()};await new LocalSpeech(cb).start();expect(gum).not.toHaveBeenCalled();expect(cb.status).toHaveBeenLastCalledWith(expect.stringContaining('[backend-unreachable]'));expect(cb.fatal).toHaveBeenCalledWith('backend-unreachable')});
+it('dừng trong lúc health đang chờ không mở micro đến muộn',async()=>{let resolve!:(r:unknown)=>void;vi.stubGlobal('fetch',()=>new Promise(r=>resolve=r));const gum=vi.fn();vi.stubGlobal('navigator',{mediaDevices:{getUserMedia:gum}});const cb={result:vi.fn(),status:vi.fn(),fatal:vi.fn()};const engine=new LocalSpeech(cb);const start=engine.start();engine.stop();resolve({ok:true,json:async()=>({status:'ready'})});await start;expect(gum).not.toHaveBeenCalled();expect(cb.fatal).not.toHaveBeenCalled()});
+it('backend cũ hoặc mô hình thiếu không bị báo nhầm là micro hỏng',async()=>{
+ for(const [body,code] of [[{status:'ready',api_version:1},'backend-version'],[{status:'missing',api_version:2},'model-missing']] as const){const gum=vi.fn();vi.stubGlobal('navigator',{mediaDevices:{getUserMedia:gum}});vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>body}));const cb={result:vi.fn(),status:vi.fn(),fatal:vi.fn()};await new LocalSpeech(cb).start();expect(gum).not.toHaveBeenCalled();expect(cb.fatal).toHaveBeenCalledWith(code)}
+});
+it('tạm dừng khi mô hình đang nạp hủy chờ, không khởi động lại',async()=>{
+ const gum=vi.fn();vi.stubGlobal('navigator',{mediaDevices:{getUserMedia:gum}});vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>({status:'loading',api_version:2})}));const cb={result:vi.fn(),status:vi.fn(),fatal:vi.fn(),phase:vi.fn()};const engine=new LocalSpeech(cb);const p=engine.start();await Promise.resolve();await Promise.resolve();engine.stop();await p;expect(gum).not.toHaveBeenCalled();expect(cb.fatal).not.toHaveBeenCalled();
+});
