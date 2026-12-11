@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="Super Content, xưởng nội dung Champion." />
+    <link rel="icon" href="../icons/icon.svg?v=deep-blue-20261123" />
+    <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png?v=deep-blue-20261123" />
+    <title>Super Content</title>
+    <script>
+      // Đặt kiểu màu trước khi vẽ trang để không bị nháy màu.
+      try {
+        var saved = localStorage.getItem("super-content:theme");
+        var dark = saved ? saved === "toi" : matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme = dark ? "toi" : "sang";
+      } catch (e) {
+        document.documentElement.dataset.theme = "sang";
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>Vui lòng bật JavaScript để sử dụng Super Content.</noscript>
+    <script type="module" src="../ui/main.tsx"></script>
+  </body>
+</html>
