@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { isClaude, claudeReply, claudeRequest } from "./claude-mock.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
@@ -146,12 +147,11 @@ test("004 integration: real local SQL runs AI plan → YouTube collection → ev
     searches = 0;
   const fetcher = async (input, req) => {
     const u = new URL(input);
-    if (u.hostname === "api.openai.com") {
+    if (isClaude(u)) {
       aiCalls++;
-      const payload = JSON.parse(req.body),
-        data = JSON.parse(payload.input);
+      const data = claudeRequest(req).input;
       const value =
-        payload.text.format.name === "search_plan"
+        data.request_type === "search_plan"
           ? {
               intent: {
                 audience: "Trưởng thành",
@@ -191,11 +191,7 @@ test("004 integration: real local SQL runs AI plan → YouTube collection → ev
                 missing: ["Nội dung đầy đủ"],
               })),
             };
-      return Response.json({
-        output: [
-          { content: [{ type: "output_text", text: JSON.stringify(value) }] },
-        ],
-      });
+      return claudeReply(value);
     }
     if (u.pathname.endsWith("search")) {
       searches++;
@@ -226,7 +222,7 @@ test("004 integration: real local SQL runs AI plan → YouTube collection → ev
       repo,
       personal,
       job.id,
-      { youtubeKey: "test", openaiKey: "test" },
+      { youtubeKey: "test", claudeKey: "test" },
       { fetcher, now: Date.now() },
     );
   assert.equal(job.status, "completed");
@@ -338,7 +334,7 @@ test("004 integration: real local SQL runs AI plan → YouTube collection → ev
       repo,
       personal,
       job.id,
-      { openaiKey: "test" },
+      { claudeKey: "test" },
       { fetcher },
     );
   assert.equal(job.status, "completed");
@@ -359,7 +355,7 @@ test("004 integration: real local SQL runs AI plan → YouTube collection → ev
       repo,
       personal,
       job.id,
-      { youtubeKey: "test", openaiKey: "test" },
+      { youtubeKey: "test", claudeKey: "test" },
       { fetcher },
     );
   assert.equal(job.status, "completed");

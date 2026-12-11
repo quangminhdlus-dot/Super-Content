@@ -50,6 +50,7 @@ export function createResearchServer({
         status: "ok",
         version,
         voice: { configured: voice?.configured === true },
+        claude: { configured: voice?.claudeConfigured === true },
       });
     const voiceOperation =
       req.url === "/api/voice/transcribe"
@@ -239,7 +240,7 @@ if (
     SUPABASE_SERVICE_ROLE_KEY,
     YOUTUBE_API_KEY,
     OPENAI_API_KEY,
-    OPENAI_MODEL,
+    ANTHROPIC_API_KEY,
     RESEARCH_ALLOWED_ORIGINS,
     PORT,
   } = process.env;
@@ -265,6 +266,7 @@ if (
       transcribeModel: process.env.OPENAI_TRANSCRIBE_MODEL,
       editModel: process.env.OPENAI_VOICE_EDIT_MODEL,
       youtubeKey: YOUTUBE_API_KEY,
+      claudeKey: ANTHROPIC_API_KEY,
     });
     const server = createResearchServer({
       voice,
@@ -291,8 +293,7 @@ if (
             id,
             {
               youtubeKey: YOUTUBE_API_KEY,
-              openaiKey: OPENAI_API_KEY,
-              openaiModel: OPENAI_MODEL,
+              claudeKey: ANTHROPIC_API_KEY,
             },
           ),
       },

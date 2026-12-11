@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { isClaude, claudeReply, claudeRequest } from "./claude-mock.js";
 import assert from "node:assert/strict";
 import {
   importChannels,
@@ -100,31 +101,21 @@ test("AI receives the actual criteria version and confirmed decisions and change
     [memory, { ...memory, id: "unconfirmed", confirmed: false }],
     {
       key: "server-only",
-      fetcher: async (_url, req) => {
-        payload = JSON.parse(req.body);
-        return Response.json({
-          output: [
-            {
-              content: [
-                {
-                  type: "output_text",
-                  text: JSON.stringify({
-                    relevance: 0.1,
-                    novelty: 0.2,
-                    potential: 0.3,
-                    angle: "Phân tích khoa học với nguồn xác minh",
-                    explanation:
-                      "Theo tiêu chuẩn và ví dụ không thích giật gân.",
-                  }),
-                },
-              ],
-            },
-          ],
+      fetcher: async (url, req) => {
+        assert.ok(isClaude(url));
+        payload = claudeRequest(req);
+        return claudeReply({
+          relevance: 0.1,
+          novelty: 0.2,
+          potential: 0.3,
+          angle: "Phân tích khoa học với nguồn xác minh",
+          explanation: "Theo tiêu chuẩn và ví dụ không thích giật gân.",
         });
       },
     },
   );
-  const input = JSON.parse(payload.input);
+  const input = payload.input;
+  assert.equal(payload.model, "claude-haiku-5-5");
   assert.equal(input.criteria_version, profile.id);
   assert.equal(input.criteria.topics, "Khoa học");
   assert.equal(input.confirmed_examples.length, 1);

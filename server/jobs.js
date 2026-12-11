@@ -82,9 +82,8 @@ export async function stepResearchJob(
   try {
     if (task.type === "plan")
       return await planStep(job, personal, youtube, {
-        key: config.openaiKey,
-        model: config.openaiModel,
-        fetcher,
+        key: config.claudeKey,
+                fetcher,
         signal,
       });
     if (task.type !== "evaluate" && job.api_units >= 2500)
@@ -267,7 +266,7 @@ export async function stepResearchJob(
       const mission = job.settings.mission,
         plan = job.settings.search_plan;
       let evaluated;
-      if (config.openaiKey) {
+      if (config.claudeKey) {
         if (candidates.length) await personal.reserveAI(job.id, "evaluate");
         evaluated = await evaluateSearch(
           shortlist(candidates, mission, plan),
@@ -275,7 +274,7 @@ export async function stepResearchJob(
           plan,
           criteria,
           memories,
-          { key: config.openaiKey, model: config.openaiModel, fetcher, signal },
+          { key: config.claudeKey, fetcher, signal },
         );
       } else if (mission.method !== "keywords") {
         throw new ResearchError(
@@ -321,7 +320,7 @@ export async function stepResearchJob(
       candidates.slice(0, 12),
       criteria,
       memories,
-      { key: config.openaiKey, model: config.openaiModel, fetcher, signal },
+      { key: config.claudeKey, fetcher, signal },
     );
     candidates.sort((a, b) => b.analysis.score - a.analysis.score);
     const chosen = new Set(

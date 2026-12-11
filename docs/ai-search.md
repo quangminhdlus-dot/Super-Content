@@ -38,7 +38,7 @@ Backend mới kiểm tra schema 004 trước khi tạo job có nhiệm vụ. Fro
 
 ## Cấu hình và đưa vào sử dụng thật
 
-Không có khóa mới. Trên Render cần `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `YOUTUBE_API_KEY`, `OPENAI_API_KEY`; `OPENAI_MODEL` tùy chọn (mặc định `gpt-4.1-mini`). `RESEARCH_ALLOWED_ORIGINS` phải có `https://quangminhdlus-dot.github.io` (không có path). Secrets chỉ trong cài đặt máy chủ. Model nhận mô tả, tiêu chuẩn và ví dụ đã xác nhận; thông báo này có trong giao diện.
+Trên Render cần `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `YOUTUBE_API_KEY`, `ANTHROPIC_API_KEY` (từ 11/12/2026 tìm kiếm và đánh giá chạy bằng Claude Haiku 5.5, xem `docs/claude-ai.md`). `RESEARCH_ALLOWED_ORIGINS` phải có `https://quangminhdlus-dot.github.io` (không có path). Secrets chỉ trong cài đặt máy chủ. Model nhận mô tả, tiêu chuẩn và ví dụ đã xác nhận; thông báo này có trong giao diện.
 
 Sau khi phê duyệt/áp dụng 004, deploy backend cùng commit của bản nâng cấp bằng `npm run research:server`. Kiểm tra `/health.version` so với Render commit. Pages cần ba biến công khai hiện có `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_RESEARCH_API_URL=https://super-content-ap86.onrender.com`. Tuyệt đối không đặt service-role/YouTube/OpenAI key trong `VITE_*`.
 
