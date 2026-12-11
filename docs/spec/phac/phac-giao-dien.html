@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Phác giao diện Super Content mới</title>
+<link rel="stylesheet" href="file:///tmp/fonts/node_modules/@fontsource/be-vietnam-pro/400.css">
+<link rel="stylesheet" href="file:///tmp/fonts/node_modules/@fontsource/be-vietnam-pro/500.css">
+<link rel="stylesheet" href="file:///tmp/fonts/node_modules/@fontsource/be-vietnam-pro/600.css">
+<link rel="stylesheet" href="file:///tmp/fonts/node_modules/@fontsource/be-vietnam-pro/700.css">
+<link rel="stylesheet" href="file:///tmp/fonts/node_modules/@fontsource/newsreader/500.css">
+<link rel="stylesheet" href="file:///tmp/fonts/node_modules/@fontsource/newsreader/600.css">
+<link rel="stylesheet" href="file:///tmp/fonts/node_modules/@fontsource/newsreader/500-italic.css">
+<style>
+:root{
+  --bg:#F3EEE4; --panel:#FBF8F2; --panel2:#EFE8DB; --line:#DDD3C2; --ink:#1D1B17; --ink2:#5E574C; --ink3:#8C8475;
+  --accent:#B5401A; --accent-soft:#F3DCCF; --ok:#2E6B45; --ok-soft:#DCEBDF; --warn:#9A6A12; --warn-soft:#F2E5C6; --bad:#8E2F2F; --bad-soft:#F1D9D6;
+  --side:#1D1B17; --side-ink:#E9E2D4; --side-ink2:#A69D8C; --side-active:#2C2925;
+  --head:'Newsreader',Georgia,serif;
+  --p1:#2F5D62; --p2:#B5401A; --p3:#A97212; --p4:#5B4B8A; --p5:#3F7D4E;
+}
+.theme-b{
+  --bg:#0F1216; --panel:#161B21; --panel2:#1C232B; --line:#2A323C; --ink:#ECE6DA; --ink2:#AEB4BC; --ink3:#78808A;
+  --accent:#F08A2E; --accent-soft:#3A2616; --ok:#5CC08A; --ok-soft:#183126; --warn:#E3B04B; --warn-soft:#33290F; --bad:#E5736B; --bad-soft:#3A1C1A;
+  --side:#0A0C0F; --side-ink:#E6E1D8; --side-ink2:#7D8590; --side-active:#1A2027;
+  --head:'Be Vietnam Pro',sans-serif;
+  --p1:#5FA8B0; --p2:#F08A2E; --p3:#E3B04B; --p4:#9D8BDB; --p5:#6CC487;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Be Vietnam Pro',sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.5;width:1440px;height:900px;overflow:hidden;font-variant-numeric:tabular-nums}
+.app{display:grid;grid-template-columns:236px 1fr;height:900px}
+aside{background:var(--side);color:var(--side-ink);padding:22px 14px;display:flex;flex-direction:column;gap:4px}
+.brand{font-family:var(--head);font-size:22px;font-weight:600;padding:0 10px 4px;letter-spacing:-.2px}
+.brand small{display:block;font-family:'Be Vietnam Pro';font-size:11px;color:var(--side-ink2);font-weight:500;letter-spacing:.4px;text-transform:uppercase;margin-top:2px}
+.navsec{font-size:11px;color:var(--side-ink2);text-transform:uppercase;letter-spacing:.6px;margin:18px 10px 6px}
+.nav{display:flex;align-items:center;justify-content:space-between;padding:9px 10px;border-radius:8px;font-weight:500;color:var(--side-ink);font-size:14px}
+.nav.on{background:var(--side-active);box-shadow:inset 3px 0 0 var(--accent)}
+.nav .n{font-size:12px;color:var(--side-ink2)}
+.nav .dot{width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.side-foot{margin-top:auto;border-top:1px solid #ffffff1a;padding:14px 10px 0;font-size:12px;color:var(--side-ink2)}
+.side-foot b{color:var(--side-ink);font-weight:600;display:flex;align-items:center;gap:7px}
+.side-foot b:before{content:"";width:8px;height:8px;border-radius:50%;background:#5CC08A}
+main{overflow:hidden;display:flex;flex-direction:column}
+.top{display:flex;align-items:flex-end;justify-content:space-between;padding:22px 30px 16px;border-bottom:1px solid var(--line)}
+.eyebrow{font-size:12px;color:var(--ink3);text-transform:uppercase;letter-spacing:.7px;font-weight:600}
+h1{font-family:var(--head);font-size:34px;font-weight:600;letter-spacing:-.4px;line-height:1.15;margin-top:4px}
+.sub{color:var(--ink2);margin-top:6px;max-width:760px}
+.btn{white-space:nowrap;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:8px 14px;border-radius:8px;font-weight:600;font-size:13px}
+.btn.pri{background:var(--accent);color:#fff;border-color:var(--accent)}
+.demo{font-size:11px;font-weight:600;color:var(--warn);background:var(--warn-soft);padding:3px 9px;border-radius:20px;margin-left:10px;vertical-align:middle;font-family:'Be Vietnam Pro'}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:20px;border:1px solid var(--line);color:var(--ink2);white-space:nowrap}
+.tag i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.v-ok{background:var(--ok-soft);color:var(--ok);border-color:transparent}
+.v-warn{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+.v-bad{background:var(--bad-soft);color:var(--bad);border-color:transparent}
+.mono{font-variant-numeric:tabular-nums;font-weight:700}
+/* screen 1 */
+.s1{display:grid;grid-template-columns:470px 1fr;flex:1;min-height:0}
+.list{border-right:1px solid var(--line);padding:16px 18px;overflow:hidden;display:flex;flex-direction:column;gap:8px}
+.listhead{display:flex;justify-content:space-between;font-size:12px;color:var(--ink3);padding:0 4px 4px}
+.topic{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;grid-template-columns:26px 1fr auto;gap:10px;align-items:start}
+.topic.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.topic.dim{opacity:.55}
+.rank{font-family:var(--head);font-size:22px;font-weight:600;color:var(--ink3);line-height:1}
+.topic h3{font-size:14.5px;font-weight:600;line-height:1.35}
+.meta{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap}
+.score{text-align:right}
+.score b{font-size:20px;display:block;line-height:1}
+.score span{font-size:11px;color:var(--ink3)}
+.detail{padding:16px 28px;overflow:hidden;display:flex;flex-direction:column;gap:14px}
+.dh{display:block}
+.dh h2{font-family:var(--head);font-size:26px;font-weight:600;line-height:1.2;letter-spacing:-.2px}
+.dh .acts{display:flex;gap:8px;float:right}
+.reach{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.m{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.m .k{font-size:11.5px;color:var(--ink3);text-transform:uppercase;letter-spacing:.5px;font-weight:600}
+.m .v{font-size:26px;font-weight:700;margin-top:2px}
+.m .x{font-size:12.5px;color:var(--ink2)}
+.cols{display:grid;grid-template-columns:1.25fr 1fr;gap:14px;min-height:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card h4{font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--ink3);margin-bottom:10px}
+.ev{display:grid;grid-template-columns:96px 1fr auto;gap:12px;padding:7px 0;border-top:1px solid var(--line);align-items:center}
+.ev:first-of-type{border-top:0;padding-top:0}
+.thumb{height:54px;border-radius:6px;background:linear-gradient(135deg,var(--panel2),var(--line));position:relative}
+.thumb:after{content:attr(data-d);position:absolute;right:4px;bottom:4px;font-size:10px;background:#000a;color:#fff;padding:0 4px;border-radius:3px}
+.ev .t{font-weight:600;font-size:13.5px;line-height:1.3}
+.ev .c{font-size:12px;color:var(--ink2);margin-top:2px}
+.ev .r{text-align:right}
+.ev .r b{font-size:18px;color:var(--accent)}
+.ev .r span{display:block;font-size:11px;color:var(--ink3)}
+.why li{margin:0 0 8px 18px;color:var(--ink);font-size:13.5px}
+.why li b{font-weight:600}
+.filter3{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.filter3 div{display:flex;gap:8px;font-size:13px;align-items:flex-start}
+.ck{flex-shrink:0;width:18px;height:18px;border-radius:50%;background:var(--ok-soft);color:var(--ok);font-size:11px;font-weight:700;display:grid;place-items:center}
+.quote{font-family:var(--head);font-style:italic;font-size:15px;border-left:3px solid var(--accent);padding:2px 0 2px 12px;margin:8px 0;color:var(--ink)}
+.quote span{display:block;font-family:'Be Vietnam Pro';font-style:normal;font-size:11.5px;color:var(--ink3);margin-top:2px}
+/* screen 2 */
+.bar{display:flex;gap:8px;align-items:center;padding:14px 30px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.chip{padding:6px 12px;border-radius:20px;border:1px solid var(--line);font-size:12.5px;font-weight:500;background:var(--panel);color:var(--ink2)}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.sep{width:1px;height:22px;background:var(--line);margin:0 4px}
+table{width:100%;border-collapse:collapse}
+.tbl{padding:6px 30px;overflow:hidden}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.5px;color:var(--ink3);text-align:left;padding:10px 10px;border-bottom:1px solid var(--line);font-weight:600}
+td{padding:10px 10px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:13.5px}
+td .t{font-weight:600}
+td .c{font-size:12px;color:var(--ink2)}
+.ratio{font-weight:700;font-size:16px}
+.ratio.hi{color:var(--accent)}
+.spark{display:inline-block;width:70px;height:22px}
+.rowv{display:flex;gap:12px;align-items:center}
+.rowv .thumb{width:84px;height:47px;flex-shrink:0}
+.side-sum{display:flex;gap:16px;font-size:12.5px;color:var(--ink2);margin-left:auto}
+.side-sum b{color:var(--ink)}
+/* screen 3 */
+.pillars{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;padding:14px 30px;border-bottom:1px solid var(--line)}
+.pl{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.pl .nm{font-weight:600;font-size:13px;display:flex;align-items:center;gap:7px}
+.pl .nm i{width:9px;height:9px;border-radius:50%}
+.pl .tr{height:6px;background:var(--panel2);border-radius:4px;margin:8px 0 5px;position:relative;overflow:visible}
+.pl .tr span{position:absolute;left:0;top:0;bottom:0;border-radius:4px}
+.pl .tr em{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+.pl .nb{font-size:11.5px;color:var(--ink2);display:flex;justify-content:space-between}
+.board{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;padding:16px 30px;flex:1;min-height:0}
+.col{background:var(--panel2);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;overflow:hidden}
+.col h5{font-size:13px;font-weight:700;display:flex;justify-content:space-between;padding:2px 4px 4px}
+.col h5 span{color:var(--ink3);font-weight:500}
+.kc{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:10px 11px;border-left:4px solid var(--pc)}
+.kc .t{font-weight:600;font-size:13.5px;line-height:1.35}
+.kc .f{display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:11.5px;color:var(--ink3)}
+.kc .f b{color:var(--ink);font-size:12.5px}
+.claude{font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-soft);padding:1px 7px;border-radius:10px}
+.addbox{border:1.5px dashed var(--line);border-radius:9px;padding:9px;text-align:center;color:var(--ink3);font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="app">
+<aside>
+  <div class="brand">Super Content<small>Xưởng nội dung Champion</small></div>
+  <div class="navsec">Mỗi tuần</div>
+  <div class="nav" data-s="1">Bản tin tuần <span class="dot"></span></div>
+  <div class="nav" data-s="2">Radar video vượt trội <span class="n">38</span></div>
+  <div class="nav">Hồ sơ nghiên cứu sâu <span class="n">2</span></div>
+  <div class="navsec">Sản xuất</div>
+  <div class="nav" data-s="3">Kho ý tưởng <span class="n">21</span></div>
+  <div class="nav">Máy nhắc chữ</div>
+  <div class="nav">Đo sau khi đăng</div>
+  <div class="navsec">Thiết lập</div>
+  <div class="nav">Kênh hình mẫu <span class="n">34</span></div>
+  <div class="nav">Tiêu chuẩn Champion</div>
+  <div class="side-foot"><b>Claude đã kết nối</b>Lần quét gần nhất: 02:00 sáng nay<br>Bản tin kế tiếp: Chủ nhật 20:00</div>
+</aside>
+<main id="main"></main>
+</div>
+<script>
+const P={1:['Vững vàng','var(--p1)'],2:['Vượt qua','var(--p2)'],3:['Hành động','var(--p3)'],4:['Trở thành','var(--p4)'],5:['Tự tin','var(--p5)']};
+const pt=n=>`<span class="tag"><i style="background:${P[n][1]}"></i>${P[n][0]}</span>`;
+const q=new URLSearchParams(location.search); const s=q.get('s')||'1';
+if(q.get('t')==='b') document.body.classList.add('theme-b');
+document.querySelectorAll('.nav').forEach(n=>{if(n.dataset.s===s)n.classList.add('on')});
+const M=document.getElementById('main');
+if(s==='1'){
+M.innerHTML=`
+<div class="top"><div><div class="eyebrow">Tuần 50 · 07 đến 13/12/2026</div><h1>Bản tin tuần: 6 chủ đề đáng làm<span class="demo">Dữ liệu minh họa</span></h1>
+<div class="sub">Claude đã lọc 1.240 video mới từ 34 kênh hình mẫu, giữ lại 38 video vượt trội, gom thành 6 chủ đề và chấm theo luật số 1.</div></div>
+<div style="display:flex;gap:8px"><span class="btn">Tuần trước</span><span class="btn">Xuất bản tin</span></div></div>
+<div class="s1">
+<div class="list">
+<div class="listhead"><span>Xếp theo: phủ sóng cao và đúng thế mạnh</span><span>Điểm</span></div>
+<div class="topic on"><div class="rank">1</div><div><h3>Vì sao người mạnh nhất thường im lặng khi bị xúc phạm</h3><div class="meta">${pt(1)}<span class="tag v-ok">Làm trước</span><span class="tag">Dài</span></div></div><div class="score"><b class="mono">92</b><span>/100</span></div></div>
+<div class="topic"><div class="rank">2</div><div><h3>Bắt đầu lại từ con số không ở tuổi 30</h3><div class="meta">${pt(2)}<span class="tag v-ok">Làm trước</span><span class="tag">Dài</span></div></div><div class="score"><b class="mono">88</b><span>/100</span></div></div>
+<div class="topic"><div class="rank">3</div><div><h3>Một năm im lặng làm việc sẽ biến bạn thành ai</h3><div class="meta">${pt(4)}<span class="tag v-ok">Làm trước</span><span class="tag">Dài</span></div></div><div class="score"><b class="mono">84</b><span>/100</span></div></div>
+<div class="topic"><div class="rank">4</div><div><h3>Kỷ luật năm phút mỗi sáng cho người hay bỏ cuộc</h3><div class="meta">${pt(3)}<span class="tag v-ok">Làm trước</span><span class="tag">Ngắn</span></div></div><div class="score"><b class="mono">79</b><span>/100</span></div></div>
+<div class="topic"><div class="rank">5</div><div><h3>Thôi chờ người khác công nhận mình</h3><div class="meta">${pt(5)}<span class="tag v-warn">Đóng gói lại</span><span class="tag">Dài</span></div></div><div class="score"><b class="mono">66</b><span>/100</span></div></div>
+<div class="topic dim"><div class="rank">6</div><div><h3>Kiếm tiền nhanh nhờ AI trong 30 ngày</h3><div class="meta"><span class="tag v-bad">Loại: ngoài định vị</span><span class="tag">Phủ sóng rất cao</span></div></div><div class="score"><b class="mono">—</b><span>loại</span></div></div>
+</div>
+<div class="detail">
+<div class="dh"><div class="acts"><span class="btn">Mở hồ sơ nghiên cứu sâu</span><span class="btn pri">Đưa vào Kho ý tưởng</span></div><div><div class="meta" style="margin:0 0 8px">${pt(1)}<span class="tag v-ok">Phủ sóng cao · đúng thế mạnh</span><span class="tag">Nói một mình làm được</span></div>
+<h2 style="clear:both">Vì sao người mạnh nhất thường im lặng khi bị xúc phạm</h2></div></div>
+<div class="reach">
+<div class="m"><div class="k">Tốc độ</div><div class="v mono">4,2×</div><div class="x">Hệ số vượt trội trung vị của 9 video, so với trung vị 12 tháng của chính kênh</div></div>
+<div class="m"><div class="k">Mật độ</div><div class="v mono">9 video</div><div class="x">trên một triệu lượt xem trong 12 tháng gần nhất</div></div>
+<div class="m"><div class="k">Độ rộng</div><div class="v mono">14 kênh</div><div class="x">ở 3 ngôn ngữ: Anh, Tây Ban Nha, Bồ Đào Nha</div></div>
+</div>
+<div class="cols">
+<div class="card"><h4>Video bằng chứng</h4>
+<div class="ev"><div class="thumb" data-d="22:14"></div><div><div class="t">The quiet power of not reacting</div><div class="c">Kênh hình mẫu A · nói một mình · đăng 5 tháng trước · 2,4 triệu lượt</div></div><div class="r"><b class="mono">7,8×</b><span>vượt trội</span></div></div>
+<div class="ev"><div class="thumb" data-d="18:40"></div><div><div class="t">Why strong people stay silent</div><div class="c">Kênh hình mẫu B · nói một mình · 3 tháng trước · 1,1 triệu lượt</div></div><div class="r"><b class="mono">5,1×</b><span>vượt trội</span></div></div>
+<div class="ev"><div class="thumb" data-d="41:02"></div><div><div class="t">Stoic response to insults</div><div class="c">Kênh hình mẫu C · có khách mời · 8 tháng trước · 3,0 triệu lượt</div></div><div class="r"><b class="mono">3,9×</b><span>vượt trội</span></div></div>
+<h4 style="margin-top:14px">Bình luận nổi bật</h4>
+<div class="quote">"Tôi đã xem lại video này ba lần sau cuộc họp hôm nay."<span>412 lượt thích · video A</span></div>
+</div>
+<div class="card"><h4>Vì sao lan truyền (Claude phân tích)</h4>
+<ul class="why"><li><b>Nghịch lý trong tiêu đề:</b> "mạnh" đi cùng "im lặng" trái với kỳ vọng thông thường.</li>
+<li><b>Nỗi đau cụ thể, ai cũng gặp:</b> bị coi thường ở chỗ làm, trong gia đình.</li>
+<li><b>Lời hứa làm được ngay:</b> một cách phản ứng mới cho lần kế tiếp.</li></ul>
+<h4 style="margin-top:12px">Ba câu lọc định vị</h4>
+<div class="filter3"><div><span class="ck">✓</span>Giúp người xem vững vàng hơn trước hoàn cảnh</div><div><span class="ck">✓</span>Chạm cửa vào chính: người đi làm bị lay chuyển</div><div><span class="ck">✓</span>Không trượt sang chữa lành hay vỗ về</div></div>
+</div>
+</div>
+</div>
+</div>`;
+}
+if(s==='2'){
+const sp=(pts,c)=>`<svg class="spark" viewBox="0 0 70 22"><polyline fill="none" stroke="${c}" stroke-width="2" points="${pts}"/></svg>`;
+const rows=[
+['The quiet power of not reacting','Kênh hình mẫu A · lớn · nói một mình','22:14','7,8×','16.000',1,'v-ok','Đạt','0,18 3,17 10,16 20,14 30,11 40,9 50,6 60,4 70,2',1],
+['I lost everything at 32. Here is what I did next','Kênh hình mẫu D · nhỏ · nói một mình','19:05','6,4×','9.200',2,'v-ok','Đạt','0,19 10,18 20,15 30,13 40,10 50,7 60,5 70,3',1],
+['Who you become after 365 days of silence','Kênh hình mẫu E · nhỏ · nói một mình','15:48','5,6×','7.900',4,'v-ok','Đạt','0,20 10,19 20,17 30,15 40,12 50,9 60,7 70,5',1],
+['Why strong people stay silent','Kênh hình mẫu B · lớn · nói một mình','18:40','5,1×','12.300',1,'v-ok','Đạt','0,18 10,16 20,14 30,13 40,11 50,9 60,8 70,6',1],
+['Make $10k a month with AI agents','Kênh hình mẫu F · lớn · nói một mình','24:10','4,7×','21.000',0,'v-bad','Loại','0,20 10,17 20,13 30,10 40,8 50,6 60,4 70,2',0],
+['Stoic response to insults','Kênh hình mẫu C · lớn · có khách mời','41:02','3,9×','10.400',1,'v-warn','Có khách mời','0,15 10,14 20,13 30,12 40,11 50,10 60,10 70,9',1],
+['Stop seeking validation','Kênh hình mẫu G · nhỏ · nói một mình','12:30','3,2×','4.100',5,'v-warn','Đóng gói lại','0,16 10,15 20,15 30,14 40,13 50,12 60,12 70,11',1],
+['5-minute morning discipline','Kênh hình mẫu H · nhỏ · video ngắn','0:48','3,0×','58.000',3,'v-ok','Đạt','0,19 10,17 20,14 30,12 40,10 50,9 60,8 70,7',1],
+];
+M.innerHTML=`
+<div class="top"><div><div class="eyebrow">Cập nhật mỗi đêm lúc 02:00</div><h1>Radar video vượt trội<span class="demo">Dữ liệu minh họa</span></h1>
+<div class="sub">Video đăng trong 12 tháng gần nhất có lượt xem từ 3 lần trung vị của chính kênh trở lên. Video dài và video ngắn đo riêng.</div></div>
+<div style="display:flex;gap:8px"><span class="btn">Quét ngay</span><span class="btn pri">Gom thành chủ đề</span></div></div>
+<div class="bar"><span class="chip on">Video dài</span><span class="chip">Video ngắn</span><span class="sep"></span>
+<span class="chip on">Tất cả trụ cột</span><span class="chip">Vững vàng</span><span class="chip">Vượt qua</span><span class="chip">Hành động</span><span class="chip">Trở thành</span><span class="chip">Tự tin</span><span class="sep"></span>
+<span class="chip">Chỉ nói một mình</span><span class="chip">Ẩn video bị loại</span>
+<div class="side-sum"><span><b>38</b> video vượt trội</span><span><b>34</b> kênh</span><span>Hạn mức YouTube hôm nay: <b>2.180</b> / 10.000</span></div></div>
+<div class="tbl"><table><thead><tr><th>Video</th><th>Hệ số vượt trội</th><th>Lượt xem mỗi ngày</th><th>Xu hướng 14 ngày</th><th>Trụ cột</th><th>Lọc định vị</th><th></th></tr></thead><tbody>
+${rows.map(r=>`<tr style="${r[9]?'':'opacity:.55'}"><td><div class="rowv"><div class="thumb" data-d="${r[2]}"></div><div><div class="t">${r[0]}</div><div class="c">${r[1]}</div></div></div></td>
+<td><span class="ratio ${parseFloat(r[3].replace(',','.'))>=5?'hi':''}">${r[3]}</span></td><td class="mono">${r[4]}</td><td>${sp(r[8],r[9]?'var(--accent)':'var(--ink3)')}</td>
+<td>${r[5]?pt(r[5]):'<span class="tag">Ngoài định vị</span>'}</td><td><span class="tag ${r[6]}">${r[7]}</span></td><td><span class="btn" style="padding:5px 10px">Lưu bằng chứng</span></td></tr>`).join('')}
+</tbody></table></div>`;
+}
+if(s==='3'){
+const card=(t,p,sc,ev,extra='')=>`<div class="kc" style="--pc:${P[p][1]}"><div class="t">${t}</div><div class="f"><span>${P[p][0]} · ${ev} bằng chứng</span><b class="mono">${sc}</b></div>${extra}</div>`;
+const cl='<div style="margin-top:7px"><span class="claude">Claude đã soạn bản nháp</span></div>';
+M.innerHTML=`
+<div class="top"><div><div class="eyebrow">Năm công đoạn · kéo thẻ để chuyển</div><h1>Kho ý tưởng<span class="demo">Dữ liệu minh họa</span></h1>
+<div class="sub">Mỗi thẻ mang trụ cột, điểm luật số 1 và video bằng chứng. Thanh trên cùng so tỷ lệ trụ cột của 20 video gần nhất với tỷ lệ mục tiêu.</div></div>
+<div style="display:flex;gap:8px"><span class="btn">Ghi âm ý tưởng</span><span class="btn pri">Thêm ý tưởng</span></div></div>
+<div class="pillars">
+${[[1,25,30],[2,25,20],[3,20,20],[4,20,15],[5,10,15]].map(([p,goal,now])=>`<div class="pl"><div class="nm"><i style="background:${P[p][1]}"></i>${P[p][0]}</div><div class="tr"><span style="width:${now*2.5}%;background:${P[p][1]}"></span><em style="left:${goal*2.5}%"></em></div><div class="nb"><span>Đang có ${now}%</span><span>Mục tiêu ${goal}%</span></div></div>`).join('')}
+</div>
+<div class="board">
+<div class="col"><h5>Ý tưởng <span>8</span></h5>
+${card('Vì sao người mạnh nhất thường im lặng khi bị xúc phạm',1,92,3)}
+${card('Bắt đầu lại từ con số không ở tuổi 30',2,88,3)}
+${card('Thôi chờ người khác công nhận mình',5,66,2)}
+${card('Điều tôi ước mình biết khi 25 tuổi',4,61,1)}
+<div class="addbox">+ Thêm ý tưởng</div></div>
+<div class="col"><h5>Kịch bản <span>4</span></h5>
+${card('Một năm im lặng làm việc sẽ biến bạn thành ai',4,84,3,cl)}
+${card('Khi mọi thứ sụp đổ cùng một lúc',2,81,3,cl)}
+${card('Kỷ luật không đến từ động lực',3,77,2)}</div>
+<div class="col"><h5>Chờ quay <span>3</span></h5>
+${card('Ba câu tự nói khi bị chê trước đám đông',5,72,2)}
+${card('Đứng vững khi người thân không tin mình',1,80,3)}</div>
+<div class="col"><h5>Hoàn thiện <span>2</span></h5>
+${card('Kỷ luật năm phút mỗi sáng',3,79,2)}</div>
+<div class="col"><h5>Đã đăng <span>4</span></h5>
+${card('Người vững vàng làm gì khi bị phản bội',1,'—',3,'<div class="f" style="margin-top:6px"><span>7 ngày đầu</span><b class="mono">18.400 lượt</b></div>')}
+${card('Mất định hướng ở tuổi 30',2,'—',2,'<div class="f" style="margin-top:6px"><span>7 ngày đầu</span><b class="mono">9.700 lượt</b></div>')}</div>
+</div>`;
+}
+</script>
+</body>
+</html>
