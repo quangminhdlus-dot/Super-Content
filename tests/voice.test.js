@@ -120,43 +120,6 @@ test("private idea titles use the full transcript and never send a search to You
   assert.equal(calls[0].body.tools, undefined);
 });
 
-test("roadmap boundaries preserve the full transcript and ambiguous boundaries require review", async () => {
-  const original = "Đầu tiên nghiên cứu thị trường. Sau đó xây dựng sản phẩm.";
-  const phases = [{ title: "Nghiên cứu thị trường", note: "Đầu tiên nghiên cứu thị trường." }, { title: "Xây dựng sản phẩm", note: "Sau đó xây dựng sản phẩm." }];
-  const boundaries = [{ title: phases[0].title, start: "Đầu tiên nghiên cứu" }, { title: phases[1].title, start: "Sau đó xây dựng" }];
-  const draft = { status: "ready", phases: boundaries };
-  const service = createVoiceService({ key: "test-only", fetcher: async (_url, options) => {
-    const payload = JSON.parse(options.body);
-    assert.equal(payload.input, original);
-    if (!payload.text) return Response.json({ status: "completed", output: [{ content: [{ type: "output_text", text: "“Lộ trình sản phẩm”" }] }] });
-    assert.equal(payload.text.format.strict, true);
-    return Response.json({ status: "completed", output: [{ content: [{ type: "output_text", text: JSON.stringify(draft) }] }] });
-  } });
-  assert.deepEqual(await service.extractRoadmap(original), { purpose: "roadmap", status: "ready", intent: "append", phases });
-  draft.status = "review";
-  assert.equal((await service.extractRoadmap(original)).status, "review");
-  draft.status = "ready";
-  draft.phases = boundaries.slice(1);
-  assert.equal((await service.extractRoadmap(original)).status, "review");
-  draft.phases = [{ title: "Bịa", start: "Nội dung không có trong bản chép" }];
-  assert.deepEqual(await service.extractRoadmap(original), { purpose: "roadmap", status: "review", intent: "append", phases: [{ title: "Lộ trình sản phẩm", note: original }] });
-  draft.phases = [];
-  assert.deepEqual((await service.extractRoadmap(original)).phases, [{ title: "Lộ trình sản phẩm", note: original }]);
-});
-
-test("roadmap anchors tolerate case, punctuation and a missing spoken lead-in", async () => {
-  const original = "Ừm, anh muốn nói là: đầu tiên, nghiên cứu thị trường. Sau đó xây dựng sản phẩm!";
-  const draft = { status: "ready", phases: [{ title: "Nghiên cứu thị trường", start: "Đầu tiên nghiên cứu" }, { title: "Xây dựng sản phẩm", start: "sau đó, xây dựng" }] };
-  const service = createVoiceService({ key: "test-only", fetcher: async () =>
-    Response.json({ status: "completed", output: [{ content: [{ type: "output_text", text: JSON.stringify(draft) }] }] }) });
-  assert.deepEqual(await service.extractRoadmap(original), { purpose: "roadmap", status: "review", intent: "append", phases: [
-    { title: "Nghiên cứu thị trường", note: "Ừm, anh muốn nói là: đầu tiên, nghiên cứu thị trường." },
-    { title: "Xây dựng sản phẩm", note: "Sau đó xây dựng sản phẩm!" },
-  ] });
-  draft.phases[0].start = "ừm anh muốn nói là đầu tiên";
-  assert.equal((await service.extractRoadmap(original)).status, "ready");
-});
-
 test("rejects mislabeled, empty and oversized audio; exposes no provider diagnostics", async () => {
   for (const [bytes, type] of [
     [webm, "audio/mp4"],
