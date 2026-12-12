@@ -14,6 +14,7 @@
     "research:server": "node --env-file-if-exists=.env.server.local server/index.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@fontsource/be-vietnam-pro": "^5.2.0",
     "@supabase/supabase-js": "^2.99.0"
   },

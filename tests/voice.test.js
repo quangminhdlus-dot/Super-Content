@@ -12,6 +12,7 @@ import {
   MAX_AUDIO_BYTES,
   recordingType,
 } from "../shared/voice.js";
+import { isClaude, claudeReply, claudeRequest } from "./claude-mock.js";
 
 const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0]);
 const mp4 = Buffer.from([0, 0, 0, 20, ...Buffer.from("ftypisom")]);
@@ -19,25 +20,12 @@ test("preserves real WebM/MP4 containers, model names, Vietnamese hints and priv
   const calls = [];
   const service = createVoiceService({
     key: "test-only",
+    claudeKey: "claude-test-only",
     fetcher: async (url, options) => {
       calls.push({ url, options });
-      return Response.json(
-        url.endsWith("transcriptions")
-          ? { text: "ừ tôi muốn giữ luận điểm này" }
-          : {
-              status: "completed",
-              output: [
-                {
-                  content: [
-                    {
-                      type: "output_text",
-                      text: "Tôi muốn giữ luận điểm này.",
-                    },
-                  ],
-                },
-              ],
-            },
-      );
+      return isClaude(url)
+        ? claudeReply("Tôi muốn giữ luận điểm này.")
+        : Response.json({ text: "ừ tôi muốn giữ luận điểm này" });
     },
   });
   for (const [bytes, type, filename] of [
@@ -52,22 +40,29 @@ test("preserves real WebM/MP4 containers, model names, Vietnamese hints and priv
     assert.equal(body.get("languages[]"), "vi");
     assert.equal(result.original, "ừ tôi muốn giữ luận điểm này");
   }
-  await service.polish("ừ tôi muốn giữ luận điểm này");
-  const edit = JSON.parse(calls.at(-1).options.body);
-  assert.equal(edit.model, "gpt-6.1-terra");
-  assert.equal(edit.store, false);
-  assert.match(edit.instructions, /Không tự sáng tác/);
+  assert.ok(calls.every((c) => !isClaude(c.url)), "speech-to-text stays on OpenAI");
+  assert.deepEqual(await service.polish("ừ tôi muốn giữ luận điểm này"), {
+    polished: "Tôi muốn giữ luận điểm này.",
+  });
+  assert.ok(isClaude(calls.at(-1).url), "polish runs on Claude");
+  const edit = claudeRequest(calls.at(-1).options);
+  assert.equal(edit.model, "claude-haiku-5-5");
+  assert.equal(edit.text, "ừ tôi muốn giữ luận điểm này");
+  assert.match(edit.system, /Không tự sáng tác/);
   assert.equal(edit.tools, undefined);
 });
 test("suggests one concise Vietnamese title from a spoken idea without adding claims", async () => {
   const calls = [];
   const service = createVoiceService({
     key: "test-only",
+    claudeKey: "claude-test-only",
     fetcher: async (url, options) => {
       calls.push({ url, options });
-      return Response.json({
-        status: "completed",
-        output: [{ content: [{ type: "output_text", text: "  “Thành công đòi hỏi nỗ lực bền bỉ”  " }] }],
+      return claudeReply({
+        title: "  “Thành công đòi hỏi nỗ lực bền bỉ”  ",
+        alternatives: [],
+        framework: "",
+        explanation: "",
       });
     },
   });
@@ -75,26 +70,26 @@ test("suggests one concise Vietnamese title from a spoken idea without adding cl
   assert.equal(titleResult.title, "Thành công đòi hỏi nỗ lực bền bỉ");
   assert.deepEqual(titleResult.alternatives, []);
   assert.equal(titleResult.research.status, "unavailable");
-  const input = JSON.parse(calls[0].options.body);
-  assert.equal(input.model, "gpt-6.1-terra");
-  assert.equal(input.store, false);
-  assert.match(input.instructions, /Cấm bịa/);
+  assert.ok(isClaude(calls[0].url));
+  const input = claudeRequest(calls[0].options);
+  assert.equal(input.model, "claude-haiku-5-5");
+  assert.equal(input.output_config.format.type, "json_schema");
+  assert.match(input.system, /Cấm bịa/);
+  assert.match(input.input.idea, /thành công là quá trình/);
 });
 
 test("creates three distinct curiosity titles with formula and no invented YouTube evidence", async () => {
   const service = createVoiceService({
     key: "test-only",
-    fetcher: async () => Response.json({
-      status: "completed",
-      output: [{ content: [{ type: "output_text", text: JSON.stringify({
-        title: "Vì sao càng bận rộn, bạn càng dễ đánh mất mục tiêu?",
-        alternatives: [
-          "Cái giá thầm lặng của việc sống không có định hướng",
-          "Bạn có đang nhầm bận rộn với tiến bộ?",
-        ],
-        framework: "Câu hỏi trái kỳ vọng",
-        explanation: "Đặt hai điều tưởng đi cùng nhau vào thế đối lập.",
-      }) }] }],
+    claudeKey: "claude-test-only",
+    fetcher: async () => claudeReply({
+      title: "Vì sao càng bận rộn, bạn càng dễ đánh mất mục tiêu?",
+      alternatives: [
+        "Cái giá thầm lặng của việc sống không có định hướng",
+        "Bạn có đang nhầm bận rộn với tiến bộ?",
+      ],
+      framework: "Câu hỏi trái kỳ vọng",
+      explanation: "Đặt hai điều tưởng đi cùng nhau vào thế đối lập.",
     }),
   });
   const result = await service.suggestTitle("Tôi muốn nói về chuyện nhiều người bận rộn mà vẫn không có mục tiêu rõ ràng.");
@@ -194,15 +189,11 @@ test("selects Safari MP4 and inserts without deleting selected content", () => {
 test("rejects changed quotations and incomplete edits, verifies model access without inference", async () => {
   const service = createVoiceService({
     key: "test-only",
+    claudeKey: "claude-test-only",
     fetcher: async (url) =>
       url.includes("/models/")
         ? new Response(null, { status: 200 })
-        : Response.json({
-            status: "completed",
-            output: [
-              { content: [{ type: "output_text", text: 'Tôi nói "mới".' }] },
-            ],
-          }),
+        : claudeReply('Tôi nói "mới".'),
   });
   await assert.rejects(
     service.polish('Tôi nói "cũ".'),

@@ -78,7 +78,7 @@ export async function planStep(job, personal, youtube, config) {
     if (!config.key)
       throw new ResearchError(
         "AI_NOT_CONFIGURED",
-        "Tìm kiếm thông minh đang tạm thời không hoạt động: chưa cấu hình OpenAI trên máy chủ.",
+        "Tìm kiếm thông minh đang tạm thời không hoạt động: chưa cấu hình Claude trên máy chủ.",
         503,
       );
     await personal.reserveAI(job.id, "plan");

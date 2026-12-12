@@ -17,10 +17,10 @@ Thay đề xuất một tiêu đề mô tả đơn thuần bằng **ba tiêu đ�
 - Nếu khóa YouTube trống, API hạn mức, thất bại, hoặc ít đối chứng, vẫn tạo tiêu đề bằng sáu công thức có kiểm soát nhưng **không gắn nhãn đã nghiên cứu thị trường**.
 - Giới hạn chi phí: tối đa một truy vấn tìm kiếm/chủ đề (100 đơn vị API), tối đa 8 kênh đối chứng; cache 6 giờ, giới hạn dự trữ 2.600 đơn vị/ngày trên tiến trình máy chủ. Không đảm bảo quét toàn bộ YouTube; Google có hạn mức 10.000 đơn vị/ngày mặc định cho dự án đủ điều kiện.
 - Mẫu tiếng Anh chỉ là nguồn tham khảo dạng tiêu đề; kết quả cho người dùng luôn bằng tiếng Việt. Mô hình phải giữ nguyên luận điểm, không dựng số liệu hoặc hứa hẹn không có trong ý tưởng.
-- Không lưu ý tưởng, phụ đề hay khóa API vào dữ liệu nghiên cứu. Khóa YouTube và OpenAI chỉ chạy ở máy chủ. Tất cả yêu cầu AI đều cần Supabase xác thực.
+- Không lưu ý tưởng, phụ đề hay khóa API vào dữ liệu nghiên cứu. Khóa YouTube và Claude chỉ chạy ở máy chủ. Tất cả yêu cầu AI đều cần Supabase xác thực.
 
 ## Triển khai
-- Cần `OPENAI_API_KEY` và `YOUTUBE_API_KEY` trên cùng **máy chủ Super Content** ở Render, không đặt trong biến `VITE_*`.
+- Cần `ANTHROPIC_API_KEY` (gợi ý tiêu đề chạy bằng Claude Haiku 5.5 từ 11/12/2026) và `YOUTUBE_API_KEY` trên cùng **máy chủ Super Content** ở Render, không đặt trong biến `VITE_*`.
 - Cần xuất bản **frontend GitHub Pages và backend Render** cùng phiên bản thay đổi; chỉ triển khai frontend sẽ chưa nâng cấp kết quả AI.
 - Không cần migration SQL, không sửa bảng Super Day, không đụng tới lịch thông báo.
 - Bài thử chính: `npm test`, `npm run build`, `npm run test:e2e`, `npm run test:sync`.

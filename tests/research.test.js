@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { isClaude, claudeReply, claudeRequest } from "./claude-mock.js";
 import assert from "node:assert/strict";
 import {
   validateSettings,
@@ -222,27 +223,21 @@ test("AI only sees the top three numerically qualified videos; unavailable AI ke
     analysis: { eligible: i > 0, angle: "fallback" },
   }));
   let calls = 0;
+  const models = new Set();
   await enrichEligible(items, {
     key: "secret",
-    fetcher: async () => {
+    fetcher: async (url, options) => {
       calls++;
-      return Response.json({
-        output: [
-          {
-            content: [
-              {
-                type: "output_text",
-                text: JSON.stringify({
-                  angle: "Góc khai thác có dữ liệu riêng",
-                }),
-              },
-            ],
-          },
-        ],
-      });
+      assert.ok(isClaude(url));
+      const request = claudeRequest(options);
+      models.add(request.model);
+      assert.equal(request.output_config.effort, "medium");
+      assert.equal(request.input.title, items[calls].title);
+      return claudeReply({ angle: "Góc khai thác có dữ liệu riêng" });
     },
   });
   assert.equal(calls, 3);
+  assert.deepEqual([...models], ["claude-opus-5-5"]);
   assert.equal(items[0].analysis.angle, "fallback");
   assert.equal(items[4].analysis.angle, "fallback");
   assert.equal(items[1].analysis.angle_source, "ai");

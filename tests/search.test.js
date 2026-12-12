@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { isClaude, claudeReply, claudeRequest } from "./claude-mock.js";
 import assert from "node:assert/strict";
 import {
   emptyMission,
@@ -46,12 +47,7 @@ const plan = {
     },
   ],
 };
-const response = (value) =>
-  Response.json({
-    output: [
-      { content: [{ type: "output_text", text: JSON.stringify(value) }] },
-    ],
-  });
+const response = (value) => claudeReply(value);
 test("mission result limit marks only the selected subset even for previously proposed cache records", async () => {
   const base = {
     title: "Purpose",
@@ -166,7 +162,7 @@ test("AI planner receives entire description plus extra keywords, not a literal 
   const result = await planSearch({ ...mission, keywords: ["ikigai"] }, [], {
     key: "test-only",
     fetcher: async (_u, r) => {
-      payload = JSON.parse(JSON.parse(r.body).input);
+      payload = claudeRequest(r).input;
       return response(plan);
     },
   });
@@ -312,12 +308,11 @@ test("description-only research executes all 100 channel collectors and AI ranki
   };
   const fetcher = async (input, req) => {
     const u = new URL(input);
-    if (u.hostname === "api.openai.com") {
+    if (isClaude(u)) {
       ai++;
-      const body = JSON.parse(req.body),
-        payload = JSON.parse(body.input);
+      const payload = claudeRequest(req).input;
       return response(
-        body.text.format.name === "search_plan"
+        payload.request_type === "search_plan"
           ? plan
           : {
               videos: payload.videos.map((v) => ({
@@ -374,7 +369,7 @@ test("description-only research executes all 100 channel collectors and AI ranki
       repo,
       personal,
       job.id,
-      { youtubeKey: "test", openaiKey: "test" },
+      { youtubeKey: "test", claudeKey: "test" },
       { fetcher },
     );
   assert.equal(job.status, "completed");
@@ -419,7 +414,7 @@ test("reference planning reads actual metadata, excludes unavailable examples an
   await planStep(j, p, youtube, {
     key: "test",
     fetcher: async (_u, r) => {
-      input = JSON.parse(JSON.parse(r.body).input);
+      input = claudeRequest(r).input;
       return response(plan);
     },
   });
@@ -463,7 +458,7 @@ test("AI ranks current need separately from long-term criteria, uses confirmed m
   const config = {
     key: "test",
     fetcher: async (_u, r) => {
-      payload = JSON.parse(JSON.parse(r.body).input);
+      payload = claudeRequest(r).input;
       return response({
         videos: payload.videos.map((v, i) => ({
           youtube_id: v.youtube_id,

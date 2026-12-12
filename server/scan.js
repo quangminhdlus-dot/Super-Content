@@ -47,9 +47,8 @@ export async function runScan(
     for (const v of videos) v.proposed = chosen.has(v.youtube_id);
     warnings.push(
       ...(await enrichEligible(proposals, {
-        key: config.openaiKey,
-        model: config.openaiModel,
-        fetcher,
+        key: config.claudeKey,
+                fetcher,
         signal,
       })),
     );

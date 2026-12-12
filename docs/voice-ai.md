@@ -14,7 +14,8 @@ Biến **trên dịch vụ backend Render Super-Content**:
 
 | Biến | Giá trị / mục đích |
 | --- | --- |
-| `OPENAI_API_KEY` | Secret dự án OpenAI có quyền dùng hai model; không dùng tiền tố `VITE_` |
+| `OPENAI_API_KEY` | Secret dự án OpenAI cho chép lời; không dùng tiền tố `VITE_` |
+| `ANTHROPIC_API_KEY` | Khóa Claude cho sửa câu và gợi ý tiêu đề từ 11/12/2026 (xem `docs/claude-ai.md`) |
 | `OPENAI_TRANSCRIBE_MODEL` | `gpt-transcribe` (mặc định) |
 | `OPENAI_VOICE_EDIT_MODEL` | `gpt-6.1-terra` (mặc định) |
 | `SUPABASE_URL` | Giữ cấu hình hiện có |

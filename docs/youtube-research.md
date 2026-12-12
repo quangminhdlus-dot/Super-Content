@@ -40,8 +40,7 @@ Cài đặt: `npm ci`. Lệnh khởi động: `npm run research:server`. Trên m
 | `YOUTUBE_API_KEY` | Khóa YouTube ở bước 2 |
 | `RESEARCH_ALLOWED_ORIGINS` | Danh sách origin giao diện, phân cách bằng dấu phẩy. Ví dụ `https://quangminhdlus-dot.github.io` — **không có đường dẫn repo** |
 | `PORT` | Hosting tự cung cấp hoặc 8787 khi chạy cục bộ |
-| `OPENAI_API_KEY` | Tùy chọn; bỏ trống để chỉ sàng lọc số liệu và dùng gợi ý biên tập |
-| `OPENAI_MODEL` | Tùy chọn; mặc định `gpt-4.1-mini` |
+| `ANTHROPIC_API_KEY` | Tùy chọn; bỏ trống để chỉ sàng lọc số liệu và dùng gợi ý biên tập. Góc khai thác dùng Claude Opus 5.5 (xem `docs/claude-ai.md`) |
 
 Máy chủ cần egress HTTPS đến `www.googleapis.com`, `<project-ref>.supabase.co`; thêm `api.openai.com` nếu bật AI. Trình duyệt cần HTTPS đến Supabase, origin máy chủ, và `i.ytimg.com` để tải ảnh. Bật TLS, không vô hiệu xác thực chứng chỉ. Khóa Supabase service-role không được trả về client hoặc ghi vào log.
 
