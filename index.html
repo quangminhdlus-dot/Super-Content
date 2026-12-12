@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#0B1220" />
+    <meta name="theme-color" content="#F6F3EE" />
     <meta
       name="description"
       content="Quản lý quy trình sản xuất nội dung YouTube."
@@ -18,9 +18,16 @@
     />
     <meta name="apple-mobile-web-app-title" content="Super Content" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="icon" href="./icons/icon.svg?v=deep-blue-20261123" />
-    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=deep-blue-20261123" />
+    <link rel="icon" href="./icons/icon.svg?v=bien-tap-20261212" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=bien-tap-20261212" />
     <title>Super Content</title>
+    <script>
+      try {
+        const t = localStorage.getItem("sc-theme") === "dark" ? "dark" : "light";
+        document.documentElement.dataset.theme = t;
+        document.querySelector('meta[name="theme-color"]').content = t === "dark" ? "#17150F" : "#F6F3EE";
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="app"></div>

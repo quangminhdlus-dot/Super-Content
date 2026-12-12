@@ -1,10 +1,10 @@
-// Produce crisp blue-brand PWA icons during every build (no extra dependencies).
+// Produce crisp editorial-brand PWA icons during every build (no extra dependencies).
 // The raster mark mirrors public/icons/icon.svg; iOS uses apple-touch-icon.png.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 
-const BACKGROUND = [11, 18, 32];
-const ACCENT = [8, 102, 255];
+const BACKGROUND = [31, 27, 22];
+const ACCENT = [194, 65, 12];
 
 function crc32(bytes) {
   let crc = 0xffffffff;
