@@ -1,6 +1,6 @@
 # Super Content
 
-Đọc SPEC.md trước mọi việc. Khi yêu cầu mới vênh với SPEC.md thì hỏi anh, không tự chọn.
+Đọc SPEC-super-content.md trước mọi việc. Khi yêu cầu mới vênh với SPEC-super-content.md thì hỏi anh, không tự chọn.
 
 - Ảnh phác giao diện đã duyệt: `docs/spec/phac/` (kiểu A sáng, kiểu B tối, có nút chuyển).
 - Không sửa bảng, dữ liệu hay thông báo của Super Day. Không chạy SQL trên Supabase thật khi anh chưa duyệt từng tệp.
