@@ -254,6 +254,8 @@ if (
     process.exitCode = 1;
   } else {
     const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+      // Super Content là một ngăn riêng trong dự án Doanh nghiệp (supabase/005).
+      db: { schema: "super_content" },
       auth: { persistSession: false, autoRefreshToken: false },
       global: {
         fetch: (input, init = {}) =>

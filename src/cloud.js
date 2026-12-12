@@ -4,6 +4,8 @@ const url = import.meta.env.VITE_SUPABASE_URL,
 export const cloud =
   url && key
     ? createClient(url, key, {
+        // Super Content là một ngăn riêng trong dự án Doanh nghiệp (supabase/005).
+        db: { schema: "super_content" },
         global: {
           fetch: (input, init = {}) =>
             fetch(input, {
