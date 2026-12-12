@@ -88,9 +88,10 @@ Người dùng chính là một người: anh Quang Minh, chủ kênh Champion. 
 
 ## Cần anh chốt
 
-- Không còn điểm nào. Khi yêu cầu mới vênh với SPEC.md thì hỏi anh, không tự chọn.
+- Không còn điểm nào. Khi yêu cầu mới vênh với SPEC-super-content.md thì hỏi anh, không tự chọn.
 
 ## Lịch sử thay đổi
 
 - 11/12/2026: bản đầu, gộp từ bản tổng thể 02, bản rà soát 03 và bản phác 04 của dự án Business.
 - 11/12/2026: anh duyệt; chín điểm "Cần anh chốt" chuyển vào "Quyết định đã chốt".
+- 12/12/2026: đổi tên tệp từ SPEC.md thành SPEC-super-content.md theo luật đặt tên của anh (tệp trùng tên chung phải kèm tên riêng). Nội dung giữ nguyên. Anh ghi rõ: bản này là bản tham khảo, dự án Super Content được đề xuất nâng cấp thành bản mới.
