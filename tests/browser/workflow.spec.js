@@ -23,21 +23,20 @@ async function utility(page, name) {
     .getByRole("button", { name: new RegExp(`^${name} \\(`) })
     .click();
 }
-test("dark panels have no bright borders, empty-stage icons are blue, and checkboxes are sharp square", async ({ page }) => {
+test("editorial theme: warm accent, light by default, dark switch persists, sharp square checkboxes", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(246, 243, 238)");
   const primary = page.getByRole("button", { name: "Thêm ý tưởng", exact: true });
-  await expect(primary).toHaveCSS("background-color", "rgb(8, 102, 255)");
-  await expect(primary).toHaveCSS("border-top-color", "rgb(8, 102, 255)");
+  await expect(primary).toHaveCSS("background-color", "rgb(194, 65, 12)");
+  await expect(primary).toHaveCSS("border-top-color", "rgb(194, 65, 12)");
 
   await stage(page, "Kịch bản").click();
   const emptyIcon = page.locator(".empty-icon");
   await expect(emptyIcon).toBeVisible();
-  await expect(emptyIcon).toHaveCSS("color", "rgb(47, 130, 255)");
-  await expect(emptyIcon).toHaveCSS("border-top-width", "0px");
-  await expect(page.locator(".panel").first()).toHaveCSS("border-top-width", "0px");
-  await stage(page, "Hoàn thiện").click();
-  await expect(page.locator(".empty-icon")).toHaveCSS("color", "rgb(47, 130, 255)");
+  await expect(emptyIcon).toHaveCSS("color", "rgb(194, 65, 12)");
+  await expect(page.locator(".panel").first()).toHaveCSS("border-top-color", "rgb(228, 222, 212)");
 
   await stage(page, "Ý tưởng").click();
   await add(page, "Ý tưởng về sức mạnh của hành động");
@@ -46,15 +45,33 @@ test("dark panels have no bright borders, empty-stage icons are blue, and checkb
   await expect(item).toHaveCSS("border-bottom-right-radius", "0px");
   await item.check();
   await expect(item).toBeChecked();
-  await expect(item).toHaveCSS("border-top-color", "rgb(8, 102, 255)");
-  const tickColor = await item.evaluate((el) => getComputedStyle(el, "::after").borderBottomColor);
-  expect(tickColor).toBe("rgb(38, 125, 255)");
+  await expect(item).toHaveCSS("border-top-color", "rgb(194, 65, 12)");
   await page.locator("#select-all").check();
   await expect(page.locator("#select-all")).toHaveCSS("border-top-left-radius", "0px");
 
-  await page.getByRole("button", { name: "Thêm ý tưởng", exact: true }).click();
-  await expect(page.locator("#dialog")).toHaveCSS("border-top-width", "0px");
-  await expect(page.locator("#new-idea-content")).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  await page.getByRole("button", { name: "Cài đặt", exact: true }).click();
+  await page.locator("#dialog [data-theme-choice=dark]").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("#dialog [data-theme-choice=dark]")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(23, 21, 15)");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.getByRole("button", { name: "Thêm ý tưởng", exact: true })).toHaveCSS("background-color", "rgb(240, 122, 62)");
+});
+
+test("stage board shows every production stage and opens an idea in its stage", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("./");
+  await add(page, "Thẻ trên bảng công đoạn");
+  await page.locator(".sidebar [data-view=board]").click();
+  await expect(page.locator(".page-heading h1")).toHaveText("Bảng công đoạn");
+  await expect(page.locator(".board-column")).toHaveCount(4);
+  await expect(page.locator(".board-column").first().locator(".board-card")).toContainText("Thẻ trên bảng công đoạn");
+  await page.locator(".board-card").first().click();
+  await expect(page.locator("#video-title")).toHaveValue("Thẻ trên bảng công đoạn");
+  await page.getByRole("button", { name: "Danh sách" }).click();
+  await expect(page.locator(".page-heading h1")).toContainText("Kho ý tưởng");
+  await expect(page.locator(".video-row")).toHaveCount(1);
 });
 
 test("new idea saves content without a title; microphone is icon-only on mobile", async ({ page }) => {

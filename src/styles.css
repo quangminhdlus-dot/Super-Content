@@ -1,16 +1,27 @@
 :root {
-  color-scheme: dark;
-  --bg: #0b1220;
-  --surface: #131e2e;
-  --raised: #1b2a3d;
-  --ink: #f4f8ff;
-  --muted: #bcccde;
-  --dim: #9eafc5;
-  --line: #203148;
-  --accent: #0866ff;
-  --accent-readable: #81b9ff;
-  --accent-hover: #0759dd;
+  color-scheme: light;
+  --bg: #f6f3ee;
+  --side: #efebe4;
+  --surface: #ffffff;
+  --raised: #f0ece5;
+  --ink: #1f1b16;
+  --muted: #5b544a;
+  --dim: #6c6458;
+  --line: #e4ded4;
+  --line-strong: #cfc6b7;
+  --accent: #c2410c;
+  --accent-readable: #a8380a;
+  --accent-hover: #a8380a;
   --accent-ink: #ffffff;
+  --ok: #2f6b4f;
+  --ok-soft: #e3efe7;
+  --warn: #8a5a00;
+  --warn-soft: #f7ecd3;
+  --warn-line: #e4cf9f;
+  --danger: #a3332a;
+  --danger-soft: #f6e1de;
+  --shadow-sm: 0 1px 2px rgba(31, 27, 22, 0.05), 0 2px 8px rgba(31, 27, 22, 0.04);
+  --serif: "Newsreader", Georgia, serif;
   font-family: "Be Vietnam Pro", sans-serif;
   font-size: 16px;
   line-height: 1.6;
@@ -18,6 +29,30 @@
   background: var(--bg);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #17150f;
+  --side: #131109;
+  --surface: #1f1c17;
+  --raised: #2a2620;
+  --ink: #eee8de;
+  --muted: #b5ac9e;
+  --dim: #9a907f;
+  --line: #2e2a23;
+  --line-strong: #463f34;
+  --accent: #f07a3e;
+  --accent-readable: #f39b6b;
+  --accent-hover: #f48d58;
+  --accent-ink: #1a1206;
+  --ok: #7fc29b;
+  --ok-soft: #1e3326;
+  --warn: #e3b55a;
+  --warn-soft: #382b12;
+  --warn-line: #6b5220;
+  --danger: #ec8a7f;
+  --danger-soft: #3a1e1b;
+  --shadow-sm: none;
 }
 * {
   box-sizing: border-box;
@@ -56,7 +91,7 @@ button {
     border-color 0.15s;
 }
 button:hover {
-  background: #253b55;
+  background: color-mix(in srgb, var(--ink) 8%, var(--raised));
   border-color: transparent;
 }
 button:disabled {
@@ -99,9 +134,9 @@ input[type="checkbox"] {
   min-width: 22px;
   padding: 0;
   margin: 0;
-  border: 1.5px solid #37557a;
+  border: 1.5px solid var(--line-strong);
   border-radius: 0;
-  background: #0b1220;
+  background: var(--bg);
   cursor: pointer;
   flex-shrink: 0;
   vertical-align: middle;
@@ -110,13 +145,13 @@ input[type="checkbox"]::after {
   content: "";
   width: 6px;
   height: 11px;
-  border: solid #267dff;
+  border: solid var(--accent-readable);
   border-width: 0 2.5px 2.5px 0;
   transform: translateY(-1px) rotate(45deg) scale(0);
   transition: transform 0.12s ease;
 }
 input[type="checkbox"]:checked {
-  background: #0866ff1c;
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
   border-color: var(--accent);
 }
 input[type="checkbox"]:checked::after {
@@ -176,7 +211,7 @@ small {
   border-color: var(--accent-hover);
 }
 .danger {
-  color: #ff9d9d;
+  color: var(--danger);
 }
 .icon-button {
   padding: 10px;
@@ -206,7 +241,7 @@ small {
   display: grid;
   place-items: center;
   background: var(--accent);
-  color: #ffffff;
+  color: var(--accent-ink);
   width: 38px;
   height: 40px;
   border-radius: 12px;
@@ -239,7 +274,7 @@ small {
 .nav-item b {
   margin-left: auto;
   font-size: 0.7rem;
-  background: #26374f;
+  background: color-mix(in srgb, var(--ink) 8%, var(--raised));
   border-radius: 6px;
   min-width: 24px;
   text-align: center;
@@ -247,11 +282,11 @@ small {
   font-weight: 400;
 }
 .nav-item.active {
-  background: #0866ff14;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
   color: var(--accent-readable);
 }
 .nav-item.active b {
-  background: #0866ff22;
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
   color: var(--accent-readable);
 }
 .side-extra {
@@ -304,7 +339,7 @@ main {
   color: var(--muted);
 }
 .breadcrumb span {
-  color: #71849f;
+  color: var(--dim);
   padding: 0 12px;
 }
 .local-notice {
@@ -428,7 +463,7 @@ main {
   font-size: 0.72rem;
   color: var(--dim);
   padding: 12px 23px;
-  background: #1b2a3d66;
+  background: color-mix(in srgb, var(--raised) 40%, transparent);
   border-bottom: 1px solid var(--line);
 }
 .list-caption label {
@@ -450,10 +485,10 @@ main {
   border: 0;
 }
 .video-row:hover {
-  background: #1b2a3d88;
+  background: color-mix(in srgb, var(--raised) 53%, transparent);
 }
 .video-row.selected {
-  background: #0866ff09;
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
 }
 .video-main {
   flex: 1;
@@ -494,9 +529,9 @@ main {
   white-space: nowrap;
 }
 .tag.ready {
-  color: #92d7ad;
-  background: #49c1720d;
-  border-color: #49c17233;
+  color: var(--ok);
+  background: var(--ok-soft);
+  border-color: color-mix(in srgb, var(--ok) 25%, transparent);
 }
 .list-foot {
   display: flex;
@@ -518,12 +553,12 @@ main {
 .empty-icon {
   display: inline-grid;
   place-items: center;
-  background: #0866ff16;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
   border: 0;
   width: 72px;
   height: 72px;
   border-radius: 20px;
-  color: #2f82ff;
+  color: var(--accent-readable);
   margin-bottom: 23px;
 }
 .empty-icon svg {
@@ -555,7 +590,7 @@ main {
   z-index: 20;
   border: 0;
   border-radius: 14px;
-  background: #1b2a3df5;
+  background: color-mix(in srgb, var(--raised) 96%, transparent);
   box-shadow: 0 10px 40px #0008;
   padding: 13px 18px;
   display: flex;
@@ -598,7 +633,7 @@ dialog {
   box-shadow: 0 30px 100px #0009;
 }
 dialog::backdrop {
-  background: #06090dc9;
+  background: rgba(20,16,10,.55);
   backdrop-filter: blur(5px);
 }
 .dialog-heading {
@@ -627,8 +662,8 @@ dialog::backdrop {
   margin-top: 20px;
 }
 .warning {
-  color: #ffd3a1;
-  background: #f2b57212;
+  color: var(--warn);
+  background: var(--warn-soft);
   padding: 12px;
   border-radius: 8px;
   font-size: 0.8rem;
@@ -659,7 +694,7 @@ dialog::backdrop {
 }
 .font-options [aria-pressed="true"] {
   border-color: transparent;
-  background: #0866ff22;
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
   color: var(--accent-readable);
 }
 .mobile-utilities {
@@ -847,7 +882,7 @@ dialog::backdrop {
     bottom: 0;
     left: 0;
     right: 0;
-    background: #131e2ef5;
+    background: color-mix(in srgb, var(--surface) 96%, transparent);
     backdrop-filter: blur(14px);
     border-top: 1px solid var(--line);
     padding: 6px 5px calc(6px + env(safe-area-inset-bottom));
@@ -1120,7 +1155,7 @@ select:focus {
   color: var(--muted);
 }
 .run-panel .warning {
-  color: #ffb57c;
+  color: var(--warn);
 }
 .proposal-section {
   margin-top: 25px;
@@ -1305,7 +1340,7 @@ select:focus {
 .research-tabs button.active {
   border-color: transparent;
   color: var(--accent-readable);
-  background: #0866ff12;
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
 }
 /* Only the two-column research workspace owns viewport scrolling.
    Other research tabs and production pages retain their document flow. */
@@ -1587,13 +1622,13 @@ select:focus {
   width: 124px;
   height: 124px;
   pointer-events: none;
-  border: 1px solid #0866ff20;
+  border: 1px solid color-mix(in srgb, var(--accent) 13%, transparent);
   transition: transform .13s ease-out, border-color .13s ease-out;
 }
 #voice-dialog .voice-ring-outer {
   width: 158px;
   height: 158px;
-  border-color: #0866ff13;
+  border-color: color-mix(in srgb, var(--accent) 7%, transparent);
 }
 #voice-dialog .voice-mic-core {
   display: grid;
@@ -1602,10 +1637,10 @@ select:focus {
   width: 88px;
   height: 88px;
   color: var(--accent-readable);
-  background: radial-gradient(circle at 50% 20%, #283e59, #162338 75%);
-  border: 1px solid #0866ff55;
+  background: radial-gradient(circle at 50% 20%, var(--raised), var(--surface) 75%);
+  border: 1px solid color-mix(in srgb, var(--accent) 33%, transparent);
   border-radius: 50%;
-  box-shadow: 0 0 32px #0866ff14;
+  box-shadow: 0 0 32px color-mix(in srgb, var(--accent) 8%, transparent);
   transition: transform .13s ease-out, box-shadow .13s ease-out;
 }
 #voice-dialog .voice-mic-core svg { width: 40px; height: 40px; }
@@ -1634,15 +1669,15 @@ select:focus {
 #voice-dialog .voice-bars i:nth-child(4) { height: 26px; }
 #voice-dialog[data-voice-phase="recording"] .voice-mic-core {
   transform: scale(var(--voice-scale));
-  box-shadow: 0 0 38px #0866ff30;
+  box-shadow: 0 0 38px color-mix(in srgb, var(--accent) 19%, transparent);
 }
 #voice-dialog[data-voice-phase="recording"] .voice-ring-outer {
   transform: scale(var(--voice-scale));
-  border-color: #0866ff46;
+  border-color: color-mix(in srgb, var(--accent) 27%, transparent);
 }
 #voice-dialog[data-voice-phase="recording"] .voice-ring-inner {
   transform: scale(var(--voice-scale));
-  border-color: #0866ff4a;
+  border-color: color-mix(in srgb, var(--accent) 29%, transparent);
 }
 #voice-dialog[data-voice-phase="recording"] .voice-bars i { opacity: .85; }
 #voice-dialog .voice-timer {
@@ -1805,16 +1840,16 @@ body {
   background: none;
   border: 0;
 }
-.utility-popover button:hover { background: #304560; }
+.utility-popover button:hover { background: color-mix(in srgb, var(--ink) 8%, var(--raised)); }
 .utility-popover button svg { width: 18px; height: 18px; }
 .utility-popover button b { margin-left: auto; color: var(--dim); font-weight: 400; }
 .local-notice[hidden] { display: none !important; }
 .local-notice:not([hidden]) {
   padding: 10px;
-  border: 1px solid #806140;
-  background: #f2b57210;
+  border: 1px solid var(--warn-line);
+  background: var(--warn-soft);
   border-radius: 10px;
-  color: #ffd3a1;
+  color: var(--warn);
 }
 @media (max-width: 800px) {
   .topbar { gap: 2px; }
@@ -1875,13 +1910,13 @@ body {
   width: 58px;
   height: 58px;
   min-height: 58px;
-  background: #22334a;
+  background: color-mix(in srgb, var(--ink) 8%, var(--raised));
   border: 0;
   color: var(--ink);
 }
 #voice-dialog .voice-icon-action svg { width: 25px; height: 25px; }
-#voice-dialog .voice-delete { color: #f58a82; }
-#voice-dialog .voice-pause { color: #e9e9ee; }
+#voice-dialog .voice-delete { color: var(--danger); }
+#voice-dialog .voice-pause { color: var(--ink); }
 #voice-dialog .voice-send {
   width: 68px;
   height: 68px;
@@ -1889,7 +1924,7 @@ body {
   background: var(--accent);
   border-color: transparent;
   color: var(--accent-ink);
-  box-shadow: 0 7px 25px #0866ff2a;
+  box-shadow: 0 7px 25px color-mix(in srgb, var(--accent) 16%, transparent);
 }
 #voice-dialog .voice-send svg { width: 29px; height: 29px; }
 #voice-dialog[data-voice-phase="paused"] .voice-mic-core,
@@ -1935,7 +1970,7 @@ body {
     padding: calc(7px + env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
              7px max(14px, env(safe-area-inset-left));
     gap: 2px;
-    background: #0b1220f7;
+    background: color-mix(in srgb, var(--surface) 97%, transparent);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
     border-bottom: 1px solid var(--line);
@@ -2030,7 +2065,7 @@ body {
 }
 
 /* Blue Slate: restrained, accessible interaction states. */
-:root { --accent-soft: #0866ff16; --accent-border: #0866ff55; }
+:root { --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent); --accent-border: color-mix(in srgb, var(--accent) 35%, transparent); }
 button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .nav-item.active { border-radius: 10px; }
 .video-row:focus-within { background: var(--accent-soft); }
@@ -2055,7 +2090,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
   white-space: normal; overflow-wrap: anywhere;
 }
 .title-option:hover { background: var(--accent-soft); border-color: transparent; }
-.title-option.selected { background: #0866ff22; color: var(--accent-readable); }
+.title-option.selected { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent-readable); }
 .title-sources { display:flex; flex-wrap:wrap; gap:8px 13px; }
 .title-sources a {
   font-size:.69rem; color:var(--accent-readable); text-underline-offset:3px;
@@ -2070,11 +2105,11 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .reference-heading { display:flex; gap:10px; align-items:center; justify-content:space-between; color:var(--muted); font-size:.79rem; }
 .reference-add-toggle {
   display:grid; place-items:center; flex-shrink:0; width:36px; height:36px;
-  padding:7px; background:#0866ff1b; border:0; color:var(--accent-readable);
+  padding:7px; background:color-mix(in srgb, var(--accent) 11%, transparent); border:0; color:var(--accent-readable);
   border-radius:8px;
 }
 .reference-add-toggle svg { width:18px; height:18px; }
-.reference-add-toggle:hover { background:#0866ff30; border:0; }
+.reference-add-toggle:hover { background:color-mix(in srgb, var(--accent) 19%, transparent); border:0; }
 .reference-links { display:flex; gap:9px; flex-wrap:wrap; min-height:0; padding-top:5px; }
 .reference-links:empty { padding:0; }
 .reference-chip { position:relative; display:inline-flex; flex:0 0 auto; margin-top:3px; }
@@ -2083,13 +2118,13 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
   background:var(--raised); border:0; color:var(--accent-readable);
   text-decoration:none;
 }
-.reference-link:hover { background:#0866ff25; color:#fff; }
+.reference-link:hover { background:color-mix(in srgb, var(--accent) 15%, transparent); color:var(--ink); }
 .reference-link svg { width:23px; height:23px; }
 .reference-link .reference-youtube { width:25px; height:25px; }
 .reference-remove {
   position:absolute; top:-6px; right:-7px; width:19px; height:19px; padding:2px;
   display:grid; place-items:center; border:0; border-radius:50%;
-  background:#273a53; color:#c7d7ee;
+  background:color-mix(in srgb, var(--ink) 8%, var(--raised)); color:var(--muted);
 }
 .reference-remove svg { width:11px; height:11px; }
 .reference-remove:hover { background:#a23041; color:#fff; border:0; }
@@ -2121,11 +2156,11 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 
 /* Embedded live dictation in idea textareas: no recording modal. */
 .voice-mic.dictation-active {
-  background:#0866ff;
-  color:#ffffff;
+  background:var(--accent);
+  color:var(--accent-ink);
   border-color:transparent;
 }
-.voice-mic.dictation-active:hover { background:#0759dd; }
+.voice-mic.dictation-active:hover { background:var(--accent-hover); }
 .live-dictation-status {
   display:block;
   min-height:0;
@@ -2138,8 +2173,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .script-panel > .live-dictation-status { padding:0 18px; margin:10px 0 0; }
 #dialog .voice-icon-only.dictation-active {
   font-size:20px;
-  background:#0866ff;
-  color:#ffffff;
+  background:var(--accent);
+  color:var(--accent-ink);
 }
 @media (prefers-reduced-motion:reduce) {
   .voice-mic.dictation-active { animation:none; }
@@ -2169,18 +2204,18 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
   margin:0;
   border:0;
   border-radius:50%;
-  background:#0866FF;
-  color:#fff;
+  background:var(--accent);
+  color:var(--accent-ink);
   font-size:23px;
-  box-shadow:0 6px 18px #020a1870;
+  box-shadow:0 6px 18px rgba(20,14,6,.22);
   cursor:pointer;
 }
 .idea-dictation-float.voice-mic:hover {
-  background:#0759dd;
+  background:var(--accent-hover);
 }
 .idea-dictation-float.voice-mic.dictation-active {
-  background:#0759dd;
-  box-shadow:0 0 0 3px #0866ff45,0 6px 18px #020a1870;
+  background:var(--accent-hover);
+  box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 27%, transparent),0 6px 18px rgba(20,14,6,.22);
 }
 .idea-writing-area > .live-dictation-status {
   padding:3px 18px 10px;
@@ -2200,15 +2235,15 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
   align-items:center;
   justify-content:center;
   gap:10px;
-  background:#0866FF;
+  background:var(--accent);
   border-color:transparent;
-  color:#fff;
+  color:var(--accent-ink);
 }
 .idea-next-stage svg {
   width:17px;
   height:17px;
 }
-.idea-next-stage:hover:not(:disabled) { background:#0759dd; }
+.idea-next-stage:hover:not(:disabled) { background:var(--accent-hover); }
 @media(max-width:800px) {
   .idea-dictation-float.voice-mic {
     position:fixed;
@@ -2242,11 +2277,11 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
   padding:0;
   border:0;
   border-radius:50%;
-  background:#0866FF;
-  color:#fff;
+  background:var(--accent);
+  color:var(--accent-ink);
   z-index:2;
 }
-#dialog .idea-create-form > .voice-icon-only:hover { background:#0759dd; }
+#dialog .idea-create-form > .voice-icon-only:hover { background:var(--accent-hover); }
 
 
 /* iOS dictation fallback: obvious, always-tappable STOP button.
@@ -2281,12 +2316,12 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
   border:0;
   border-radius:7px;
   color:var(--accent-readable);
-  background:#0866ff18;
+  background:color-mix(in srgb, var(--accent) 9%, transparent);
   font-size:.74rem;
   font-weight:600;
 }
 .title-choice-reopen:hover {
-  background:#0866ff2a;
+  background:color-mix(in srgb, var(--accent) 16%, transparent);
   border:0;
 }
 .title-choice-reopen:focus-visible {
@@ -2312,12 +2347,12 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
     -webkit-tap-highlight-color: transparent;
   }
   .idea-dictation-float.voice-mic.keyboard-mic-visible {
-    box-shadow: 0 5px 18px #020a18aa;
+    box-shadow: 0 5px 18px rgba(20,14,6,.3);
   }
   /* The add-idea dialog is a top-layer element. Keep its mic inside it. */
   #dialog .idea-create-form > .voice-icon-only.keyboard-mic-visible {
     z-index: 5;
-    box-shadow: 0 5px 18px #020a18aa;
+    box-shadow: 0 5px 18px rgba(20,14,6,.3);
   }
 }
 
