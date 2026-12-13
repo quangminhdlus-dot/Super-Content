@@ -573,7 +573,7 @@ export async function stepResearchJob(
       if (
         v.analysis.source_kind === "discovery" &&
         (v.analysis.view_ratio || 0) >= ADJACENT_MIN_RATIO &&
-        v.analysis.circle !== "outside"
+        ["core", "adjacent"].includes(v.analysis.circle)
       )
         v.analysis = { ...v.analysis, suggest_channel: true };
     if (weekly) {

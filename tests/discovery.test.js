@@ -394,11 +394,8 @@ test("the fast Claude model sorts titles into circles in one call per hundred ti
     videos.map((v) => v.analysis.circle),
     ["core", "outside", "adjacent"],
   );
-  // Without Claude the word-matching circle stays and no call is made.
-  assert.deepEqual(
-    await triageCircles(videos, {}, aiFrom({ openaiKey: "x" })),
-    [],
-  );
+  // Without any AI key the word-matching circle stays and no call is made.
+  assert.deepEqual(await triageCircles(videos, {}, aiFrom({})), []);
 });
 
 test("titles and descriptions are cleaned so the database never rejects a batch (half emoji, NUL)", async () => {
