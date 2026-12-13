@@ -1,15 +1,13 @@
 import * as store from "./personal-client.js";
 import {
   FIELDS,
-  WEIGHTS,
-  PILLARS,
-  STARTER_TOPICS,
-  DEFAULT_EXCLUDE,
+  ADJACENT_MIN_RATIO,
+  normalizeCriteria,
 } from "../../shared/personalization.js";
 const HINTS = {
-  positioning: "Dán câu định vị Champion (tài liệu 07).",
-  worthwhile: "Ba câu lọc của Champion: video đạt, cần đóng gói lại, hay loại.",
-  topics: "Từ khóa tiếng Anh, mỗi dòng một nhóm. Máy so với tiêu đề video nước ngoài.",
+  positioning: "Câu định vị Champion bằng tiếng Anh, để AI hiểu nhóm khán giả.",
+  core: "Phát triển bản thân, tâm lý học, thay đổi con người. Cụm từ tiếng Anh người xem hay gõ, cách nhau bằng dấu phẩy hoặc xuống dòng.",
+  adjacent: `Lĩnh vực khán giả cũng quan tâm như tiền bạc, sức khỏe, quan hệ. Chỉ lấy video vượt trội từ ${ADJACENT_MIN_RATIO} lần mức thường của kênh trở lên, để mượn khung tiêu đề.`,
 };
 // Channel status shown in the list: resolved, waiting, not found, duplicate or paused.
 function channelStatus(c) {
@@ -52,11 +50,12 @@ export async function personalView(
   if (!target.isConnected) return;
   let search = "",
     group = "",
-    notice = "";
+    notice = "",
+    memoryOpen = false;
   const current = () =>
     data.versions.slice().sort((a, b) => b.revision - a.revision)[0] || {
       revision: 0,
-      content: { ...store.defaultCriteria(), topics: STARTER_TOPICS },
+      content: store.defaultCriteria(),
     };
   async function reload() {
     data = await store.loadPersonal(user);
@@ -64,8 +63,11 @@ export async function personalView(
   }
   function draw() {
     if (!target.isConnected) return;
-    target.innerHTML = `<p class="muted">${user ? "Dữ liệu riêng theo tài khoản." : "Trải nghiệm cục bộ · Chưa đồng bộ giữa các thiết bị."}</p><p id="personal-status" role="status">${e(notice)}</p>${tab === "channels" ? channelsHTML() : tab === "criteria" ? criteriaHTML() + memoryHTML() : memoryHTML()}`;
+    target.innerHTML = `<p class="muted">${user ? "Dữ liệu riêng theo tài khoản." : "Trải nghiệm cục bộ · Chưa đồng bộ giữa các thiết bị."}</p><p id="personal-status" role="status">${e(notice)}</p>${tab === "channels" ? channelsHTML() : tab === "criteria" ? criteriaHTML() + `<details class="memory-wrap"${memoryOpen ? " open" : ""}><summary>Bộ nhớ học hỏi và lịch sử lựa chọn (Tự nghiên cứu)</summary>${memoryHTML()}</details>` : memoryHTML()}`;
     target.onclick = handle;
+    target
+      .querySelector(".memory-wrap")
+      ?.addEventListener("toggle", (ev) => (memoryOpen = ev.target.open));
     target.oninput = (ev) => {
       if (ev.target.id === "channel-search") {
         search = ev.target.value;
@@ -84,14 +86,10 @@ export async function personalView(
       ?.addEventListener("submit", async (ev) => {
         ev.preventDefault();
         const f = ev.currentTarget,
-          content = { weights: {} };
+          // Hidden parts (old boxes, weights, pillars) are carried over unchanged.
+          content = { ...normalizeCriteria(current().content) };
         for (const k of Object.keys(FIELDS)) content[k] = f.elements[k].value;
-        for (const k of Object.keys(WEIGHTS))
-          content.weights[k] = Number(f.elements[k].value);
-        content.exclude = f.elements.exclude.value;
-        content.pillars = Object.fromEntries(
-          PILLARS.map((p) => [p.id, Number(f.elements[`pillar_${p.id}`].value)]),
-        );
+        content.core_share = Number(f.elements.core_share.value);
         try {
           await store.saveCriteria(user, content, current().revision);
           notice =
@@ -154,44 +152,29 @@ export async function personalView(
     );
   }
   function criteriaHTML() {
-    const c = current();
-    return `<section class="panel personal-panel"><h2>Tiêu chuẩn và bộ lọc</h2><p class="muted">Phiên bản hiện tại: ${c.revision || "Chưa lưu (đang hiện bản điền sẵn)"}. Lượt tuần và Tự nghiên cứu đều dùng bộ này. Không có cơ chế tự sửa tiêu chuẩn hoặc trọng số.</p><form id="criteria-form">${Object.entries(
+    const c = current(),
+      content = normalizeCriteria(c.content);
+    return `<section class="panel personal-panel"><h2>Tiêu chuẩn tìm video</h2><p class="muted">Phiên bản hiện tại: ${c.revision || "Chưa lưu (đang hiện bản điền sẵn)"}. Lượt tuần và Tự nghiên cứu đều dùng bộ này.</p><div class="criteria-rules"><p><b>Mỗi video được chấm bằng ba câu hỏi:</b></p><ol><li>Video có vượt trội so với mức thường của chính kênh đó không?</li><li>Khán giả có bàn luận, tranh luận nhiều không, và tranh luận về điều gì?</li><li>Video có nằm trong nhóm khán giả của Champion không, và khung tiêu đề có chuyển được sang Champion không? AI gợi ý luôn tiêu đề biến tấu.</li></ol></div><form id="criteria-form">${Object.entries(
       FIELDS,
     )
       .map(
         ([k, label]) =>
-          `<label class="field">${label}${HINTS[k] ? `<small class="field-hint">${HINTS[k]}</small>` : ""}<textarea name="${k}" rows="${k === "examples" || k === "audience" ? 3 : 4}" maxlength="12000">${e(c.content[k])}</textarea></label>`,
+          `<label class="field">${label}${HINTS[k] ? `<small class="field-hint">${HINTS[k]}</small>` : ""}<textarea name="${k}" rows="${k === "positioning" ? 4 : 8}" maxlength="12000">${e(content[k])}</textarea></label>`,
       )
       .join(
         "",
-      )}<h3 class="section-spacer">Năm trụ cột và tỷ lệ mục tiêu (%)</h3><div class="weight-grid pillar-grid">${PILLARS.map(
-      (p) =>
-        `<label class="field">${p.name}<input name="pillar_${p.id}" type="number" min="0" max="100" value="${e(c.content.pillars?.[p.id] ?? p.target)}" required></label>`,
-    ).join(
-      "",
-    )}</div><h3 class="section-spacer">Danh sách loại trừ</h3><p class="muted">Máy lọc bằng mã trước khi gọi AI, không tốn token: video có tiêu đề, mô tả hay thẻ chứa một cụm dưới đây sẽ bị loại. Mỗi dòng một cụm; dòng bắt đầu bằng # là tên nhóm.</p><label class="field"><span class="sr-only">Danh sách loại trừ</span><textarea name="exclude" rows="8" maxlength="6000">${e(c.content.exclude ?? DEFAULT_EXCLUDE)}</textarea></label><details class="section-spacer"><summary>Trọng số chấm điểm (nâng cao)</summary><p class="muted">Từ 0 đến 100, được chuẩn hóa khi chấm.</p><div class="weight-grid">${Object.entries(
-      WEIGHTS,
-    )
-      .map(
-        ([k, label]) =>
-          `<label class="field">${label}<input name="${k}" type="number" min="0" max="100" value="${c.content.weights[k]}" required></label>`,
-      )
-      .join(
-        "",
-      )}</div></details><button class="primary" type="submit">Lưu tiêu chuẩn mới</button></form><h3 class="section-spacer">Lịch sử thay đổi</h3>${
+      )}<label class="field share-field">Tỷ lệ vòng lõi trong đề xuất tuần (%)<small class="field-hint">Phần còn lại dành cho video bùng nổ của vòng lân cận.</small><input name="core_share" type="number" min="0" max="100" value="${e(content.core_share)}" required></label><button class="primary" type="submit">Lưu tiêu chuẩn mới</button></form><h3 class="section-spacer">Lịch sử thay đổi</h3>${
       data.versions
-        .map(
-          (v) =>
-            `<details class="history-item"><summary>Phiên bản ${v.revision} · ${when(v.created_at)}</summary>${Object.entries(
-              FIELDS,
-            )
-              .map(
-                ([k, label]) => `<p><b>${label}</b><br>${e(v.content[k])}</p>`,
-              )
-              .join(
-                "",
-              )}<pre>${e(JSON.stringify(v.content.weights, null, 2))}</pre><button data-restore-criteria="${v.id}">Dùng nội dung này làm phiên bản mới</button></details>`,
-        )
+        .map((v) => {
+          const vc = normalizeCriteria(v.content);
+          return `<details class="history-item"><summary>Phiên bản ${v.revision} · ${when(v.created_at)}</summary>${Object.entries(
+            FIELDS,
+          )
+            .map(([k, label]) => `<p><b>${label}</b><br>${e(vc[k])}</p>`)
+            .join(
+              "",
+            )}<p><b>Tỷ lệ vòng lõi</b><br>${e(vc.core_share)}%</p><button data-restore-criteria="${v.id}">Dùng nội dung này làm phiên bản mới</button></details>`;
+        })
         .join("") || "<p>Chưa có lịch sử.</p>"
     }</section>`;
   }

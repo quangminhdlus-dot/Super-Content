@@ -54,6 +54,28 @@ export class YouTube {
     }
     return response.json();
   }
+  // Most relevant top-level comments (1 unit). Comments may be disabled: then an empty list.
+  async topComments(videoId, max = 20) {
+    try {
+      const body = await this.get("commentThreads", {
+        part: "snippet",
+        videoId,
+        order: "relevance",
+        textFormat: "plainText",
+        maxResults: String(max),
+      });
+      return (body.items || [])
+        .map((i) => i.snippet?.topLevelComment?.snippet)
+        .filter(Boolean)
+        .map((c) => ({
+          text: String(c.textDisplay || "").slice(0, 300),
+          likes: Number(c.likeCount) || 0,
+          replies: 0,
+        }));
+    } catch {
+      return [];
+    }
+  }
   async resolve(channel) {
     const result = await this.get("channels", {
       part: "snippet,contentDetails",

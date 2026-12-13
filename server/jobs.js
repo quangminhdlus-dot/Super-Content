@@ -5,7 +5,9 @@ import { YouTube } from "./youtube.js";
 import { scoreVideo, scoringContext, marketScore } from "./scoring.js";
 import {
   defaultCriteria,
+  normalizeCriteria,
   personalScore,
+  pickWeekly,
   normalizeText,
 } from "../shared/personalization.js";
 import { evaluatePersonalAI } from "./personal-ai.js";
@@ -243,7 +245,9 @@ export async function stepResearchJob(
       personal.profile(job.criteria_version),
       personal.channels(),
     ]);
-    const criteria = profile || { id: null, content: defaultCriteria() },
+    const criteria = profile
+        ? { ...profile, content: normalizeCriteria(profile.content) }
+        : { id: null, content: defaultCriteria() },
       pool = cache.map((r) => ({
         ...r.data,
         sources: r.sources,
@@ -378,6 +382,8 @@ export async function stepResearchJob(
       model: config.openaiModel,
       fetcher,
       signal,
+      // Top comments tell the AI what the audience argues about (1 API unit per video).
+      comments: (id) => youtube.topComments(id),
     };
     const warnings = await evaluatePersonalAI(
       candidates.slice(0, job.settings.kind === "weekly" ? 15 : 12),
@@ -386,7 +392,11 @@ export async function stepResearchJob(
       aiConfig,
     );
     candidates.sort((a, b) => b.analysis.score - a.analysis.score);
-    const picks = candidates.slice(0, job.settings.result_limit),
+    const picks = pickWeekly(
+        candidates,
+        job.settings.result_limit,
+        criteria.content.core_share,
+      ),
       chosen = new Set(picks.map((v) => v.youtube_id));
     if (job.settings.kind === "weekly") {
       // One AI call groups the week's picks into topics; without a key each video is its own topic.
@@ -414,7 +424,10 @@ export async function stepResearchJob(
         cache_evaluation: true,
       })),
     ];
-    return personal.commit(job, { items: evaluationItems });
+    return personal.commit(job, {
+      items: evaluationItems,
+      units: youtube.units,
+    });
   } catch (error) {
     const safe =
       error instanceof ResearchError

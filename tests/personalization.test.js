@@ -4,6 +4,7 @@ import {
   importChannels,
   defaultCriteria,
   personalScore,
+  pickWeekly,
 } from "../shared/personalization.js";
 import { evaluatePersonalAI } from "../server/personal-ai.js";
 import { startResearchJob, stepResearchJob } from "../server/jobs.js";
@@ -44,93 +45,110 @@ test("100 channels imported with canonical duplicate detection, topic and disabl
   );
   assert.equal(importChannels(input, result.added).added.length, 0);
 });
-test("the same videos change ranking with personal criteria; only confirmed similar memories influence scores", () => {
-  const health = video("Dinh dưỡng sức khỏe"),
-    tech = video("Lập trình máy tính"),
-    c = defaultCriteria();
-  c.weights = {
-    growth: 0,
-    engagement: 0,
-    relevance: 100,
-    novelty: 0,
-    potential: 0,
-  };
-  c.topics = "dinh dưỡng sức khỏe";
-  assert.ok(
-    personalScore(health, base, c).score > personalScore(tech, base, c).score,
+test("score answers three questions: outperformance, audience debate, and the core or adjacent circle", () => {
+  const c = defaultCriteria();
+  c.core = "how to stop overthinking, mental toughness";
+  c.adjacent = "money mindset, rich vs poor";
+  const core = video("How To Stop Overthinking Everything"),
+    adjacent = video("The Money Mindset That Changed My Life"),
+    other = video("Minecraft speedrun world record");
+  const sc = personalScore(core, base, c),
+    sa = personalScore(adjacent, base, c),
+    so = personalScore(other, base, c);
+  assert.equal(sc.circle, "core");
+  assert.equal(sa.circle, "adjacent");
+  assert.equal(so.circle, "unknown");
+  assert.ok(sc.score > sa.score && sa.score > so.score);
+  // Outperformance dominates: a 5x video beats an average one in the same circle.
+  const hot = personalScore(core, { ...base, view_ratio: 5 }, c);
+  assert.ok(hot.score > sc.score);
+  assert.equal(hot.components.outlier, 1);
+  // Debate counts comments whatever their tone: 4 per 1,000 views is the maximum.
+  const talked = personalScore(
+    { ...core, views: 10000, comments: 40 },
+    base,
+    c,
   );
-  c.topics = "lập trình máy tính";
-  assert.ok(
-    personalScore(tech, base, c).score > personalScore(health, base, c).score,
-  );
-  c.topics = "";
-  const memory = {
-    id: "m1",
-    confirmed: true,
-    preference: "positive",
-    text: "ưu tiên máy tính",
-    video_title: tech.title,
-  };
-  const learned = personalScore(tech, base, c, [memory]);
-  assert.ok(learned.score > personalScore(tech, base, c, []).score);
-  assert.deepEqual(learned.used_memory_ids, ["m1"]);
-  assert.match(learned.personal_reasons.join(" "), /máy tính/);
+  assert.equal(talked.comment_rate, 4);
+  assert.equal(talked.components.debate, 1);
+  assert.ok(talked.score > sc.score);
+  // Versions saved before the change still work: the old topics box becomes the core circle.
+  const legacy = { ...defaultCriteria(), topics: "mental toughness" };
+  delete legacy.core;
   assert.equal(
-    personalScore(tech, base, c, [{ ...memory, confirmed: false }]).score,
-    0,
+    personalScore(video("Mental Toughness Secrets"), base, legacy).circle,
+    "core",
   );
 });
-test("AI receives the actual criteria version and confirmed decisions and changes the rank components without changing user weights", async () => {
+test("AI gets the criteria version and top comments, decides the circle and suggests Champion titles", async () => {
   const profile = { id: "version-one", content: defaultCriteria() };
-  profile.content.topics = "Khoa học";
+  profile.content.core = "psychology of";
   const original = JSON.stringify(profile);
-  const memory = {
-    id: "memory",
-    confirmed: true,
-    preference: "negative",
-    video_title: "Khoa học bí ẩn",
-    text: "Không thích giật gân",
-  };
-  const v = video("Khoa học bí ẩn");
-  v.analysis = personalScore(v, base, profile.content, [memory]);
+  const v = video("The Psychology Of People Who Spend Without Thinking");
+  v.analysis = personalScore(v, base, profile.content);
   let payload;
-  await evaluatePersonalAI(
-    [v],
-    profile,
-    [memory, { ...memory, id: "unconfirmed", confirmed: false }],
-    {
-      key: "server-only",
-      fetcher: async (_url, req) => {
-        payload = JSON.parse(req.body);
-        return Response.json({
-          output: [
-            {
-              content: [
-                {
-                  type: "output_text",
-                  text: JSON.stringify({
-                    relevance: 0.1,
-                    novelty: 0.2,
-                    potential: 0.3,
-                    angle: "Phân tích khoa học với nguồn xác minh",
-                    explanation:
-                      "Theo tiêu chuẩn và ví dụ không thích giật gân.",
-                  }),
-                },
-              ],
-            },
-          ],
-        });
-      },
+  const warnings = await evaluatePersonalAI([v], profile, [], {
+    key: "server-only",
+    comments: async (id) => [
+      { text: `comment on ${id}`, likes: 3, replies: 0 },
+    ],
+    fetcher: async (_url, req) => {
+      payload = JSON.parse(req.body);
+      return Response.json({
+        output: [
+          {
+            content: [
+              {
+                type: "output_text",
+                text: JSON.stringify({
+                  circle: "adjacent",
+                  debate:
+                    "Người xem tranh luận tiêu tiền là do cảm xúc hay thói quen.",
+                  title_frame: "The psychology of people who ___",
+                  champion_titles: [
+                    "Tâm lý học của người luôn bỏ cuộc giữa chừng",
+                  ],
+                  reason: "Khung tiêu đề tò mò, dễ chuyển chủ đề.",
+                }),
+              },
+            ],
+          },
+        ],
+      });
     },
-  );
+  });
   const input = JSON.parse(payload.input);
+  assert.deepEqual(warnings, []);
   assert.equal(input.criteria_version, profile.id);
-  assert.equal(input.criteria.topics, "Khoa học");
-  assert.equal(input.confirmed_examples.length, 1);
+  assert.equal(input.core_circle, "psychology of");
+  assert.equal(input.top_comments[0].text, "comment on video000000");
   assert.equal(v.analysis.ranking_engine, "ai");
-  assert.equal(v.analysis.components.relevance, 0.1);
+  assert.equal(v.analysis.circle, "adjacent");
+  assert.equal(v.analysis.components.fit, 0.6);
+  assert.equal(v.analysis.title_frame, "The psychology of people who ___");
+  assert.deepEqual(v.analysis.champion_titles, [
+    "Tâm lý học của người luôn bỏ cuộc giữa chừng",
+  ]);
+  assert.match(v.analysis.debate, /tranh luận/);
   assert.equal(JSON.stringify(profile), original);
+});
+test("weekly picks keep 70% for the core circle and let adjacent videos in only when they explode", () => {
+  const mk = (id, circle, score, view_ratio) => ({
+    youtube_id: id,
+    analysis: { circle, score, view_ratio },
+  });
+  const list = [
+    ...Array.from({ length: 12 }, (_, i) => mk(`c${i}`, "core", 50 - i, 1)),
+    mk("a-hot", "adjacent", 90, 6),
+    mk("a-mild", "adjacent", 95, 1.5),
+    mk("u-hot", "unknown", 80, 4),
+    mk("out", "outside", 99, 9),
+  ];
+  const ids = pickWeekly(list, 10, 70).map((v) => v.youtube_id);
+  assert.equal(ids.length, 10);
+  assert.ok(ids.includes("a-hot") && ids.includes("u-hot"));
+  assert.ok(!ids.includes("a-mild") && !ids.includes("out"));
+  assert.equal(ids.filter((id) => id.startsWith("c")).length, 8);
 });
 test("100 channel jobs are persisted as resumable steps; cache-only research never calls YouTube", async () => {
   const channels = Array.from({ length: 100 }, (_, i) => ({

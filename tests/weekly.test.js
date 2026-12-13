@@ -35,15 +35,24 @@ test("default criteria carry the five pillars 25/25/20/20/10 and an editable exc
   );
   const saved = validateCriteria({ ...c, exclude: "crypto" });
   assert.equal(saved.exclude, "crypto");
-  assert.deepEqual(validateCriteria({ ...c, exclude: undefined }).exclude, c.exclude);
+  assert.deepEqual(
+    validateCriteria({ ...c, exclude: undefined }).exclude,
+    c.exclude,
+  );
   assert.throws(() => validateCriteria({ ...c, pillars: { tu_tin: 500 } }));
 });
 
 test("exclusion matches whole words only, skips headings, and covers Hindi script", () => {
   const terms = exclusionTerms("# Tôn giáo\nprayer\nlucky\nभगवान");
   assert.deepEqual(terms, ["prayer", "lucky", "भगवान"]);
-  assert.equal(excludedBy({ title: "Morning Prayer for Success" }, terms), "prayer");
-  assert.equal(excludedBy({ title: "Unlucky streak? Build discipline" }, terms), null);
+  assert.equal(
+    excludedBy({ title: "Morning Prayer for Success" }, terms),
+    "prayer",
+  );
+  assert.equal(
+    excludedBy({ title: "Unlucky streak? Build discipline" }, terms),
+    null,
+  );
   assert.equal(excludedBy({ title: "भगवान पर भरोसा" }, terms), "भगवान");
   assert.equal(
     excludedBy({ title: "x", description: "", tags: ["LUCKY charm"] }, terms),
@@ -85,7 +94,10 @@ test("weekly job reads every followed channel for the last 30 days, plus keyword
       Date.parse(started.settings.published_after)) /
     86400000;
   assert.equal(days, 30);
-  await startResearchJob(repo, personal, { kind: "refresh", channel_ids: ["c"] });
+  await startResearchJob(repo, personal, {
+    kind: "refresh",
+    channel_ids: ["c"],
+  });
   assert.deepEqual(
     started.tasks.filter((t) => t.type === "channel").map((t) => t.row_id),
     ["c"],
@@ -110,9 +122,15 @@ test("a channel handle that YouTube cannot find is recorded and skipped, not a s
       return { ...job, status: "completed" };
     },
   };
-  const result = await stepResearchJob({}, personal, "job", { youtubeKey: "k" }, {
-    fetcher: async () => Response.json({ items: [] }),
-  });
+  const result = await stepResearchJob(
+    {},
+    personal,
+    "job",
+    { youtubeKey: "k" },
+    {
+      fetcher: async () => Response.json({ items: [] }),
+    },
+  );
   assert.equal(result.status, "completed");
   assert.equal(committed.error, undefined);
   assert.deepEqual(committed.channel, {
@@ -158,10 +176,12 @@ test("weekly evaluation drops excluded noise by code before AI, then tags picks 
     claim: async () => job,
     cache: async () => cache,
     memories: async () => [],
-    profile: async () => null,
-    channels: async () => [
-      { enabled: true, youtube_channel_id: channelId },
-    ],
+    // The exclusion list is empty by default since 13/12/2026; anh can still add terms.
+    profile: async () => ({
+      id: "v1",
+      content: { ...defaultCriteria(), exclude: "# Noise\naffirmations" },
+    }),
+    channels: async () => [{ enabled: true, youtube_channel_id: channelId }],
     commit: async (_job, result) => {
       committed = result;
       return { ...job, status: "completed" };
@@ -179,7 +199,9 @@ test("weekly evaluation drops excluded noise by code before AI, then tags picks 
       },
     },
   );
-  const byId = Object.fromEntries(committed.items.map((i) => [i.youtube_id, i]));
+  const byId = Object.fromEntries(
+    committed.items.map((i) => [i.youtube_id, i]),
+  );
   assert.equal(byId.drop0000001.proposed, false);
   assert.equal(byId.drop0000001.analysis.excluded, "affirmations");
   assert.equal(byId.keep0000001.proposed, true);
@@ -197,33 +219,37 @@ test("topic grouping uses one AI call and keeps every video in exactly one topic
     { ...video("B", "b0000000001"), analysis: {} },
     { ...video("C", "c0000000001"), analysis: {} },
   ];
-  const { topics, warning } = await groupTopics(videos, {}, {
-    key: "test",
-    fetcher: async () => {
-      calls++;
-      return Response.json({
-        output: [
-          {
-            content: [
-              {
-                type: "output_text",
-                text: JSON.stringify({
-                  topics: [
-                    {
-                      title: "Kỷ luật buổi sáng",
-                      why: "Nhiều kênh cùng làm.",
-                      pillar: "Hành động",
-                      video_ids: ["a0000000001", "b0000000001", "zzz"],
-                    },
-                  ],
-                }),
-              },
-            ],
-          },
-        ],
-      });
+  const { topics, warning } = await groupTopics(
+    videos,
+    {},
+    {
+      key: "test",
+      fetcher: async () => {
+        calls++;
+        return Response.json({
+          output: [
+            {
+              content: [
+                {
+                  type: "output_text",
+                  text: JSON.stringify({
+                    topics: [
+                      {
+                        title: "Kỷ luật buổi sáng",
+                        why: "Nhiều kênh cùng làm.",
+                        pillar: "Hành động",
+                        video_ids: ["a0000000001", "b0000000001", "zzz"],
+                      },
+                    ],
+                  }),
+                },
+              ],
+            },
+          ],
+        });
+      },
     },
-  });
+  );
   assert.equal(calls, 1);
   assert.equal(warning, null);
   assert.equal(topics.get("a0000000001").title, "Kỷ luật buổi sáng");
@@ -308,13 +334,21 @@ test("weekly endpoint needs the server secret and never accepts a user token", a
   const url = `http://127.0.0.1:${server.address().port}/api/research/weekly`;
   try {
     assert.equal(
-      (await fetch(url, { method: "POST", headers: { Authorization: "Bearer x" } }))
-        .status,
+      (
+        await fetch(url, {
+          method: "POST",
+          headers: { Authorization: "Bearer x" },
+        })
+      ).status,
       401,
     );
     assert.equal(
-      (await fetch(url, { method: "POST", headers: { "x-cron-secret": "wrong" } }))
-        .status,
+      (
+        await fetch(url, {
+          method: "POST",
+          headers: { "x-cron-secret": "wrong" },
+        })
+      ).status,
       401,
     );
     const ok = await fetch(url, {

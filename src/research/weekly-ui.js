@@ -56,7 +56,10 @@ export function weeklyTopics(proposals, run) {
   }
   const score = (p) => Number(p.analysis?.score) || 0;
   return [...groups.values()]
-    .map((g) => ({ ...g, videos: g.videos.sort((a, b) => score(b) - score(a)) }))
+    .map((g) => ({
+      ...g,
+      videos: g.videos.sort((a, b) => score(b) - score(a)),
+    }))
     .sort((a, b) => score(b.videos[0]) - score(a.videos[0]));
 }
 // Next Sunday 18:00 in Vietnam (UTC+7), i.e. 11:00 UTC.
@@ -80,16 +83,48 @@ export function topicNotes(topic, videos) {
     lines.push(
       `- ${v.data.title} (${v.data.channel}, ${views(v.data.views)} lượt xem${r ? `, gấp ${Number(r).toFixed(1)} lần trung vị kênh` : ""}): ${v.data.url || `https://www.youtube.com/watch?v=${v.youtube_id}`}`,
     );
+    const a = v.analysis || {};
+    if (a.debate) lines.push(`  Khán giả bàn luận: ${a.debate}`);
+    if (a.title_frame) lines.push(`  Khung tiêu đề: ${a.title_frame}`);
+    for (const t of a.champion_titles || [])
+      lines.push(`  Gợi ý cho Champion: ${t}`);
   }
   return lines.join("\n");
 }
-export function weeklyHTML({ proposals, jobs = [], running, canRun, now = new Date() }) {
+const CIRCLES = { core: "Vòng lõi", adjacent: "Vòng lân cận" };
+// The three answers for one video: circle, audience debate, and title ideas for Champion.
+export function evidenceDetail(a = {}) {
+  const rate = a.comment_rate;
+  const rows = [
+    `<span class="evidence-tags">${CIRCLES[a.circle] ? `<span class="tag circle-tag circle-${a.circle}">${CIRCLES[a.circle]}</span>` : ""}${rate != null ? `<span class="tag">${Number(rate).toFixed(1)} bình luận / 1.000 lượt xem</span>` : ""}</span>`,
+  ];
+  if (a.debate)
+    rows.push(
+      `<span class="evidence-line"><b>Khán giả bàn luận:</b> ${e(a.debate)}</span>`,
+    );
+  if (a.title_frame)
+    rows.push(
+      `<span class="evidence-line"><b>Khung tiêu đề:</b> ${e(a.title_frame)}</span>`,
+    );
+  if (a.champion_titles?.length)
+    rows.push(
+      `<span class="evidence-line"><b>Gợi ý cho Champion:</b></span><ul class="title-ideas">${a.champion_titles.map((t) => `<li>${e(t)}</li>`).join("")}</ul>`,
+    );
+  return `<div class="evidence-detail">${rows.join("")}</div>`;
+}
+export function weeklyHTML({
+  proposals,
+  jobs = [],
+  running,
+  canRun,
+  now = new Date(),
+}) {
   const run = latestWeekly(proposals),
     topics = weeklyTopics(proposals, run),
     job = jobs.find((j) => j.settings?.kind === "weekly"),
     active = job && ["pending", "running", "paused"].includes(job.status),
     stale = !run || now - new Date(run.at) > 8 * 86400000;
-  const strip = `<div class="weekly-strip"><div><strong>${run ? `Lượt gần nhất: ${e(day(run.at))}` : "Chưa có lượt tuần nào"}</strong><span>Lượt tới: ${e(day(nextRun(now)))}</span></div><div class="weekly-cost" aria-label="Chi phí lượt tuần"><span>YouTube API: ${job?.api_units ?? 0} đơn vị (miễn phí)</span><span>AI: gom chủ đề 1 lượt, chấm tối đa 6 video</span><span>vidIQ: 0 tín dụng</span></div><button class="primary" data-weekly="run" ${running || !canRun ? "disabled" : ""}>${running ? "Đang chạy…" : active ? "Tiếp tục lượt tuần" : "Chạy lượt tuần ngay"}</button></div>`;
+  const strip = `<div class="weekly-strip"><div><strong>${run ? `Lượt gần nhất: ${e(day(run.at))}` : "Chưa có lượt tuần nào"}</strong><span>Lượt tới: ${e(day(nextRun(now)))}</span></div><div class="weekly-cost" aria-label="Chi phí lượt tuần"><span>YouTube API: ${job?.api_units ?? 0} đơn vị (miễn phí)</span><span>AI: chấm tối đa 15 video, gom chủ đề 1 lượt</span><span>vidIQ: 0 tín dụng</span></div><button class="primary" data-weekly="run" ${running || !canRun ? "disabled" : ""}>${running ? "Đang chạy…" : active ? "Tiếp tục lượt tuần" : "Chạy lượt tuần ngay"}</button></div>`;
   const warn = stale
     ? `<p class="warning weekly-stale">${run ? "Đã hơn 8 ngày chưa có lượt tuần mới." : "Lượt đầu tiên sẽ chạy Chủ nhật 18:00."} Nếu lịch bị lỡ, anh bấm Chạy lượt tuần ngay hoặc xem <a href="${ACTIONS_URL}" target="_blank" rel="noopener noreferrer">lịch chạy trên GitHub</a>.</p>`
     : "";
@@ -100,11 +135,13 @@ export function weeklyHTML({ proposals, jobs = [], running, canRun, now = new Da
           return `<article class="panel topic-card" data-topic="${e(topic.id)}"><div class="topic-head"><h3>${e(topic.title)}</h3><div class="topic-tags">${topic.pillar ? `<span class="tag pillar-tag">${e(topic.pillar)}</span>` : ""}${kinds.map((k) => `<span class="tag source-tag">${e(k)}</span>`).join("")}</div></div>${topic.why ? `<p class="topic-why">${e(topic.why)}</p>` : ""}<ul class="evidence">${videos
             .map((v) => {
               const r = v.analysis?.view_ratio;
-              return `<li><a href="https://www.youtube.com/watch?v=${encodeURIComponent(v.youtube_id)}" target="_blank" rel="noopener noreferrer">${e(v.data.title)}</a><small>${e(v.data.channel)} · ${views(v.data.views)} lượt xem${r ? ` · <b class="ratio">×${Number(r).toFixed(1)}</b> trung vị kênh` : " · chưa đủ mẫu để so trung vị"}</small></li>`;
+              return `<li><a href="https://www.youtube.com/watch?v=${encodeURIComponent(v.youtube_id)}" target="_blank" rel="noopener noreferrer">${e(v.data.title)}</a><small>${e(v.data.channel)} · ${views(v.data.views)} lượt xem${r ? ` · <b class="ratio">×${Number(r).toFixed(1)}</b> trung vị kênh` : " · chưa đủ mẫu để so trung vị"}</small>${evidenceDetail(v.analysis)}</li>`;
             })
-            .join("")}</ul><div class="topic-actions"><button class="primary" data-weekly="accept" data-topic-id="${e(topic.id)}">Đưa vào Kho ý tưởng</button><button data-weekly="ignore" data-topic-id="${e(topic.id)}">Bỏ qua</button></div></article>`;
+            .join(
+              "",
+            )}</ul><div class="topic-actions"><button class="primary" data-weekly="accept" data-topic-id="${e(topic.id)}">Đưa vào Kho ý tưởng</button><button data-weekly="ignore" data-topic-id="${e(topic.id)}">Bỏ qua</button></div></article>`;
         })
         .join("")
-    : `<div class="panel empty"><h3>${run ? "Đã xử lý hết đề xuất của tuần này" : "Chưa có đề xuất tuần"}</h3><p>${run ? "Chủ đề anh đưa vào kho nằm ở Kho ý tưởng với nhãn Nghiên cứu. Lượt tới sẽ có đề xuất mới." : "Mỗi Chủ nhật, máy chủ đọc video 30 ngày gần nhất của các kênh theo dõi, lọc nhiễu bằng danh sách loại trừ, rồi gom thành chủ đề để anh chọn."}</p></div>`;
+    : `<div class="panel empty"><h3>${run ? "Đã xử lý hết đề xuất của tuần này" : "Chưa có đề xuất tuần"}</h3><p>${run ? "Chủ đề anh đưa vào kho nằm ở Kho ý tưởng với nhãn Nghiên cứu. Lượt tới sẽ có đề xuất mới." : "Mỗi Chủ nhật, máy chủ đọc video 30 ngày gần nhất của các kênh theo dõi, chấm theo ba câu hỏi (vượt trội, khán giả bàn luận, nằm trong nhóm khán giả), rồi gom thành chủ đề để anh chọn."}</p></div>`;
   return `<section class="page-heading"><div><h1>Đề xuất tuần</h1><p>Tự chạy mỗi Chủ nhật 18:00 từ kênh theo dõi và từ khóa. Anh chọn chủ đề nào thì chủ đề đó vào Kho ý tưởng.</p></div></section><p id="research-status" role="status" class="muted"></p>${strip}${warn}<div class="topic-list">${cards}</div>`;
 }

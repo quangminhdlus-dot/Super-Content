@@ -63,21 +63,21 @@ test("100 channels, criteria history and confirmed memory can be managed on desk
   await page.locator("[data-channel-toggle]").uncheck();
   await expect(page.locator("[data-channel-toggle]").last()).not.toBeChecked();
   await tab(page, "Tiêu chuẩn & bộ lọc");
-  await page.locator("[name=topics]").fill("Khoa học và dinh dưỡng");
+  await page.locator("[name=core]").fill("Khoa học và dinh dưỡng");
   await page
-    .locator("[name=avoid]")
+    .locator("[name=adjacent]")
     .fill("Không dùng thông tin chưa kiểm chứng");
   await tab(page, "Lưu tiêu chuẩn mới");
   await expect(page.locator("#personal-status")).toContainText(
     "Đã lưu phiên bản",
   );
-  await page.locator("[name=topics]").fill("Lịch sử và văn hóa");
+  await page.locator("[name=core]").fill("Lịch sử và văn hóa");
   await tab(page, "Lưu tiêu chuẩn mới");
   await expect(page.locator(".history-item")).toHaveCount(2);
   await page.reload();
   await page.locator(".research-shortcut").click();
   await tab(page, "Tiêu chuẩn & bộ lọc");
-  await expect(page.locator("[name=topics]")).toHaveValue("Lịch sử và văn hóa");
+  await expect(page.locator("[name=core]")).toHaveValue("Lịch sử và văn hóa");
   // Seed a previously collected recommendation, never a production app fixture.
   await page.evaluate(async () => {
     const request = indexedDB.open("super-content-v1", 1);
@@ -144,6 +144,7 @@ test("100 channels, criteria history and confirmed memory can be managed on desk
     "Đã lưu lựa chọn",
   );
   await tab(page, "Tiêu chuẩn & bộ lọc");
+  await page.locator(".memory-wrap summary").click();
   await expect(page.locator(".memory-item")).toHaveCount(0);
   await page
     .getByRole("button", {
