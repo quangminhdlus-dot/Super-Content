@@ -410,3 +410,26 @@ test("titles and descriptions are cleaned so the database never rejects a batch 
     JSON.parse(JSON.stringify(cleanText("😀".repeat(800), 1500))),
   );
 });
+
+test("when YouTube's daily searches run out, the week goes on instead of stopping", async () => {
+  let committed;
+  await stepResearchJob(
+    {},
+    {
+      claim: async () => job([{ type: "discover", query: "time management" }]),
+      commit: async (_j, r) => (committed = r),
+    },
+    "job",
+    { youtubeKey: "test" },
+    {
+      now: NOW,
+      fetcher: async () =>
+        Response.json(
+          { error: { errors: [{ reason: "searchQuotaExceeded" }] } },
+          { status: 403 },
+        ),
+    },
+  );
+  assert.equal(committed.error, undefined);
+  assert.deepEqual(committed.items ?? [], []);
+});

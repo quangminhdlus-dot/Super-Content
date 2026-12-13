@@ -506,7 +506,11 @@ export function discoveryQueries(
   const own = [...new Set(extra.map((k) => String(k).trim()).filter(Boolean))],
     room = Math.max(0, max - own.length),
     core = phrases(c.core),
-    adjacent = phrases(c.adjacent),
+    // A single broad word from a neighbouring field ("health", "wealth") brings mostly
+    // unrelated videos and spends a search; adjacent phrases need two words or more.
+    adjacent = phrases(c.adjacent).filter(
+      (p) => p.trim().split(/\s+/).length >= 2,
+    ),
     coreCount = adjacent.length
       ? Math.round((room * c.core_share) / 100)
       : room,

@@ -74,10 +74,20 @@ export class YouTube {
     }
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
-      const reason = body.error?.errors?.[0]?.reason;
+      const reason = String(body.error?.errors?.[0]?.reason || ""),
+        // Search has its own daily bucket; its "used up" reason differs from quotaExceeded.
+        quota = /quota|limit/i.test(reason) || response.status === 429;
+      console.warn(
+        JSON.stringify({
+          event: "youtube_rejected",
+          resource,
+          status: response.status,
+          reason,
+        }),
+      );
       throw new ResearchError(
-        reason === "quotaExceeded" ? "YOUTUBE_QUOTA" : "YOUTUBE_API",
-        reason === "quotaExceeded"
+        quota ? "YOUTUBE_QUOTA" : "YOUTUBE_API",
+        quota
           ? "YouTube API đã hết hạn mức. Chờ hạn mức được cấp lại."
           : "YouTube API từ chối yêu cầu. Kiểm tra khóa, quyền API và giới hạn IP phía máy chủ.",
         502,

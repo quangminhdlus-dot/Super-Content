@@ -255,15 +255,30 @@ export async function stepResearchJob(
           published_before: job.settings.published_before,
         },
         ids = [];
-      for (const duration of ["medium", "long"])
-        ids.push(
-          ...(await youtube.search(task.query, window, {
-            order: "viewCount",
-            duration,
-            language: "en",
-            max: 25,
-          })),
+      try {
+        for (const duration of ["medium", "long"])
+          ids.push(
+            ...(await youtube.search(task.query, window, {
+              order: "viewCount",
+              duration,
+              language: "en",
+              max: 25,
+            })),
+          );
+      } catch (error) {
+        // YouTube allows about 100 searches a day. When they run out (or YouTube refuses),
+        // the week continues with what was found: followed channels and earlier searches.
+        if (
+          !(error instanceof ResearchError) ||
+          (!String(error.code).startsWith("YOUTUBE") &&
+            error.code !== "SEARCH_BUDGET")
+        )
+          throw error;
+        console.warn(
+          JSON.stringify({ event: "discover_skipped", code: error.code }),
         );
+        if (!ids.length) return personal.commit(job, { units: youtube.units });
+      }
       const videos = await youtube.details([...new Set(ids)]);
       return personal.commit(job, {
         items: videos.map((v) => ({
