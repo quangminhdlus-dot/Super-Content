@@ -32,7 +32,10 @@ test("005 moves Super Content into its own super_content schema, keeps data and 
   ]);
   await db.exec("reset role");
 
-  const migration = readFileSync("supabase/005_super_content_schema.sql", "utf8");
+  const migration = readFileSync(
+    "supabase/005_super_content_schema.sql",
+    "utf8",
+  );
   await db.exec(migration);
   await db.exec(migration);
 
@@ -42,28 +45,36 @@ test("005 moves Super Content into its own super_content schema, keeps data and 
      union all select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='super_content' and p.prosrc ~ 'public\\.content_'`,
   );
   assert.deepEqual(leftover.rows, []);
-  assert.equal((await db.query("select name from public.other_app")).rows[0].name, "Ứng dụng khác");
+  assert.equal(
+    (await db.query("select name from public.other_app")).rows[0].name,
+    "Ứng dụng khác",
+  );
   assert.equal((await db.query("select public.other_app_fn() v")).rows[0].v, 1);
 
   await as("authenticated");
   assert.deepEqual(
-    (await db.query("select title from super_content.content_videos")).rows.map((r) => r.title),
+    (await db.query("select title from super_content.content_videos")).rows.map(
+      (r) => r.title,
+    ),
     ["Trước khi chuyển"],
   );
   const saved = (
-    await db.query("select * from super_content.save_content_video($1::jsonb,0)", [
-      JSON.stringify(createVideo("Sau khi chuyển", a)),
-    ])
+    await db.query(
+      "select * from super_content.save_content_video($1::jsonb,0)",
+      [JSON.stringify(createVideo("Sau khi chuyển", a))],
+    )
   ).rows[0];
   assert.equal(saved.revision, 1);
   await as("service_role");
   assert.equal(
-    (await db.query("select super_content.content_search_capabilities() v")).rows[0].v,
+    (await db.query("select super_content.content_search_capabilities() v"))
+      .rows[0].v,
     4,
   );
   await as("authenticated", b);
   assert.equal(
-    (await db.query("select count(*)::int n from super_content.content_videos")).rows[0].n,
+    (await db.query("select count(*)::int n from super_content.content_videos"))
+      .rows[0].n,
     0,
   );
   await as("anon");
@@ -75,7 +86,10 @@ test("005 moves Super Content into its own super_content schema, keeps data and 
   );
   await as("authenticated");
   await assert.rejects(
-    db.query("select super_content.begin_content_research_scan($1::uuid,'{}'::jsonb)", [a]),
+    db.query(
+      "select super_content.begin_content_research_scan($1::uuid,'{}'::jsonb)",
+      [a],
+    ),
     /permission denied/,
   );
   await db.exec("reset role");

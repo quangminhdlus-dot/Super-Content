@@ -52,13 +52,29 @@ async function seed(page) {
         proposals: [
           item(
             "disc0000001",
-            { id: "t1", title: "Mạnh mẽ khi cuộc sống sụp đổ", why: "", pillar: "Vững vàng" },
+            {
+              id: "t1",
+              title: "Mạnh mẽ khi cuộc sống sụp đổ",
+              why: "",
+              pillar: "Vững vàng",
+            },
             "Khám phá: mental toughness",
-            { kind: "discovery", subs: 18000, channel: "Kênh nhỏ đang lên", score: 80 },
+            {
+              kind: "discovery",
+              subs: 18000,
+              channel: "Kênh nhỏ đang lên",
+              score: 80,
+            },
           ),
           item(
             "short000001",
-            { id: "short000001", title: "Video short000001", why: "", pillar: null, format: "short" },
+            {
+              id: "short000001",
+              title: "Video short000001",
+              why: "",
+              pillar: null,
+              format: "short",
+            },
             "Kênh: Kênh lớn",
           ),
         ],
@@ -117,7 +133,9 @@ test("weekly shows Shorts apart, marks discovered channels, and a suggested chan
     path: info.outputPath("de-xuat-tuan-shorts.png"),
     fullPage: true,
   });
-  await page.getByRole("button", { name: "Kênh theo dõi", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Kênh theo dõi", exact: true })
+    .click();
   const box = page.locator(".suggest-channels");
   await expect(box).toContainText("Kênh gợi ý theo dõi");
   await expect(box.locator("li")).toHaveCount(1);

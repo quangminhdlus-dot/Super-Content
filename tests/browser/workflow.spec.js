@@ -23,12 +23,20 @@ async function utility(page, name) {
     .getByRole("button", { name: new RegExp(`^${name} \\(`) })
     .click();
 }
-test("editorial theme: warm accent, light by default, dark switch persists, sharp square checkboxes", async ({ page }) => {
+test("editorial theme: warm accent, light by default, dark switch persists, sharp square checkboxes", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(246, 243, 238)");
-  const primary = page.getByRole("button", { name: "Thêm ý tưởng", exact: true });
+  await expect(page.locator("body")).toHaveCSS(
+    "background-color",
+    "rgb(246, 243, 238)",
+  );
+  const primary = page.getByRole("button", {
+    name: "Thêm ý tưởng",
+    exact: true,
+  });
   await expect(primary).toHaveCSS("background-color", "rgb(194, 65, 12)");
   await expect(primary).toHaveCSS("border-top-color", "rgb(194, 65, 12)");
 
@@ -36,7 +44,10 @@ test("editorial theme: warm accent, light by default, dark switch persists, shar
   const emptyIcon = page.locator(".empty-icon");
   await expect(emptyIcon).toBeVisible();
   await expect(emptyIcon).toHaveCSS("color", "rgb(194, 65, 12)");
-  await expect(page.locator(".panel").first()).toHaveCSS("border-top-color", "rgb(228, 222, 212)");
+  await expect(page.locator(".panel").first()).toHaveCSS(
+    "border-top-color",
+    "rgb(228, 222, 212)",
+  );
 
   await stage(page, "Ý tưởng").click();
   await add(page, "Ý tưởng về sức mạnh của hành động");
@@ -47,54 +58,89 @@ test("editorial theme: warm accent, light by default, dark switch persists, shar
   await expect(item).toBeChecked();
   await expect(item).toHaveCSS("border-top-color", "rgb(194, 65, 12)");
   await page.locator("#select-all").check();
-  await expect(page.locator("#select-all")).toHaveCSS("border-top-left-radius", "0px");
+  await expect(page.locator("#select-all")).toHaveCSS(
+    "border-top-left-radius",
+    "0px",
+  );
 
   await page.getByRole("button", { name: "Cài đặt", exact: true }).click();
   await page.locator("#dialog [data-theme-choice=dark]").click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.locator("#dialog [data-theme-choice=dark]")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(23, 21, 15)");
+  await expect(
+    page.locator("#dialog [data-theme-choice=dark]"),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("body")).toHaveCSS(
+    "background-color",
+    "rgb(23, 21, 15)",
+  );
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.getByRole("button", { name: "Thêm ý tưởng", exact: true })).toHaveCSS("background-color", "rgb(240, 122, 62)");
+  await expect(
+    page.getByRole("button", { name: "Thêm ý tưởng", exact: true }),
+  ).toHaveCSS("background-color", "rgb(240, 122, 62)");
 });
 
-test("stage board shows every production stage and opens an idea in its stage", async ({ page }) => {
+test("stage board shows every production stage and opens an idea in its stage", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("./");
   await add(page, "Thẻ trên bảng công đoạn");
   await page.locator(".sidebar [data-view=board]").click();
   await expect(page.locator(".page-heading h1")).toHaveText("Bảng công đoạn");
   await expect(page.locator(".board-column")).toHaveCount(4);
-  await expect(page.locator(".board-column").first().locator(".board-card")).toContainText("Thẻ trên bảng công đoạn");
+  await expect(
+    page.locator(".board-column").first().locator(".board-card"),
+  ).toContainText("Thẻ trên bảng công đoạn");
   await page.locator(".board-card").first().click();
-  await expect(page.locator("#video-title")).toHaveValue("Thẻ trên bảng công đoạn");
+  await expect(page.locator("#video-title")).toHaveValue(
+    "Thẻ trên bảng công đoạn",
+  );
   await page.getByRole("button", { name: "Danh sách" }).click();
   await expect(page.locator(".page-heading h1")).toContainText("Kho ý tưởng");
   await expect(page.locator(".video-row")).toHaveCount(1);
 });
 
-test("new idea saves content without a title; microphone is icon-only on mobile", async ({ page }) => {
+test("new idea saves content without a title; microphone is icon-only on mobile", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./");
   await page.getByRole("button", { name: "Thêm ý tưởng", exact: true }).click();
   await expect(page.locator("#new-idea-title")).toBeVisible();
   await expect(page.locator("#new-idea-content")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Tạo ý tưởng bằng nội dung / ghi âm" })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Tạo ý tưởng bằng nội dung / ghi âm" }),
+  ).toHaveCount(0);
   const mic = page.locator("#dialog .voice-icon-only");
   await expect(mic).toBeVisible();
   await expect(mic).toHaveText("🎙");
-  await expect(mic).toHaveAttribute("aria-label", "Bắt đầu nhập giọng nói cho Nội dung ý tưởng");
-  await page.locator("#new-idea-content").fill("Ý tưởng về việc giữ sự kiên trì mỗi ngày.");
+  await expect(mic).toHaveAttribute(
+    "aria-label",
+    "Bắt đầu nhập giọng nói cho Nội dung ý tưởng",
+  );
+  await page
+    .locator("#new-idea-content")
+    .fill("Ý tưởng về việc giữ sự kiên trì mỗi ngày.");
   await page.getByRole("button", { name: "Lưu ý tưởng" }).click();
-  await expect(page.locator(".video-row")).toContainText("Ý tưởng về việc giữ sự kiên trì mỗi ngày.");
+  await expect(page.locator(".video-row")).toContainText(
+    "Ý tưởng về việc giữ sự kiên trì mỗi ngày.",
+  );
   await page.reload();
   await page.locator(".video-main").first().click();
-  await expect(page.locator("#idea-content")).toHaveValue("Ý tưởng về việc giữ sự kiên trì mỗi ngày.");
-  await expect(page.getByRole("button", { name: "Bắt đầu nhập giọng nói cho Nội dung ý tưởng" })).toBeVisible();
+  await expect(page.locator("#idea-content")).toHaveValue(
+    "Ý tưởng về việc giữ sự kiên trì mỗi ngày.",
+  );
+  await expect(
+    page.getByRole("button", {
+      name: "Bắt đầu nhập giọng nói cho Nội dung ý tưởng",
+    }),
+  ).toBeVisible();
 });
 
-test("floating microphone is directly above the mobile navigation and needs login for AI", async ({ page }) => {
+test("floating microphone is directly above the mobile navigation and needs login for AI", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./");
   const fab = page.getByRole("button", { name: "Ghi ý tưởng nhanh" });
@@ -115,63 +161,90 @@ test("floating microphone is directly above the mobile navigation and needs logi
   await stage(page, "Đã đăng").click();
   await expect(fab).toBeHidden();
 });
-test("iPhone 16 Pro Max: header and bottom nav stay still during list scrolling", async ({ page }) => {
+test("iPhone 16 Pro Max: header and bottom nav stay still during list scrolling", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 440, height: 956 });
   await page.goto("./");
   const fab = page.getByRole("button", { name: "Ghi ý tưởng nhanh" });
   await expect(fab).toBeVisible();
   await page.getByRole("button", { name: "Thêm ý tưởng", exact: true }).click();
   await page.locator(".bulk-idea summary").click();
-  await page.locator("[name=titles]").fill(Array.from({length:32},(_,i)=>"Ý tưởng "+(i+1)).join("\n"));
+  await page
+    .locator("[name=titles]")
+    .fill(
+      Array.from({ length: 32 }, (_, i) => "Ý tưởng " + (i + 1)).join("\n"),
+    );
   await page.getByRole("button", { name: "Thêm vào kho ý tưởng" }).click();
   // Bulk insertion is asynchronous: wait for all rows before measuring scroll.
   await expect(page.locator(".video-row")).toHaveCount(32);
-  const header=page.locator(".topbar"), nav=page.locator(".mobile-nav");
-  const top=await header.boundingBox(),bottom=await nav.boundingBox();
+  const header = page.locator(".topbar"),
+    nav = page.locator(".mobile-nav");
+  const top = await header.boundingBox(),
+    bottom = await nav.boundingBox();
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
-  const nextTop=await header.boundingBox(),nextBottom=await nav.boundingBox();
-  expect(Math.abs(top.y-nextTop.y)).toBeLessThan(2);
-  expect(Math.abs(bottom.y-nextBottom.y)).toBeLessThan(2);
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(100);
+  const nextTop = await header.boundingBox(),
+    nextBottom = await nav.boundingBox();
+  expect(Math.abs(top.y - nextTop.y)).toBeLessThan(2);
+  expect(Math.abs(bottom.y - nextBottom.y)).toBeLessThan(2);
   expect(nextTop.y).toBeGreaterThanOrEqual(0);
-  expect(nextBottom.y+nextBottom.height).toBeLessThanOrEqual(958);
+  expect(nextBottom.y + nextBottom.height).toBeLessThanOrEqual(958);
   await expect(fab).toBeVisible();
   await stage(page, "Kịch bản").click();
   await expect(fab).toBeHidden();
   await expect(header).toBeInViewport();
   await expect(nav).toBeInViewport();
 });
-test("new idea saves title and content together in one submission", async ({ page }) => {
+test("new idea saves title and content together in one submission", async ({
+  page,
+}) => {
   await page.goto("./");
   await page.getByRole("button", { name: "Thêm ý tưởng", exact: true }).click();
   await page.locator("#new-idea-title").fill("Bữa ăn cho tâm trí");
-  await page.locator("#new-idea-content").fill("Ví dụ so sánh kẹo ngọt với video vô bổ.");
+  await page
+    .locator("#new-idea-content")
+    .fill("Ví dụ so sánh kẹo ngọt với video vô bổ.");
   await page.getByRole("button", { name: "Lưu ý tưởng" }).click();
   await expect(page.locator(".video-row")).toHaveCount(1);
   await page.locator(".video-main").first().click();
   await expect(page.locator("#video-title")).toHaveValue("Bữa ăn cho tâm trí");
-  await expect(page.locator("#idea-content")).toHaveValue("Ví dụ so sánh kẹo ngọt với video vô bổ.");
+  await expect(page.locator("#idea-content")).toHaveValue(
+    "Ví dụ so sánh kẹo ngọt với video vô bổ.",
+  );
   await page.reload();
   await page.locator(".video-main").first().click();
   await expect(page.locator("#video-title")).toHaveValue("Bữa ăn cho tâm trí");
-  await expect(page.locator("#idea-content")).toHaveValue("Ví dụ so sánh kẹo ngọt với video vô bổ.");
+  await expect(page.locator("#idea-content")).toHaveValue(
+    "Ví dụ so sánh kẹo ngọt với video vô bổ.",
+  );
 });
 
-test("mobile toolbar has stable Super Content label and accessible archive/trash menu", async ({ page }) => {
+test("mobile toolbar has stable Super Content label and accessible archive/trash menu", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./");
   await expect(page.locator(".topbar .breadcrumb")).toHaveText("Super Content");
   await expect(page.locator(".local-notice")).toBeHidden();
   await page.getByRole("button", { name: "Thêm ý tưởng", exact: true }).click();
   await page.locator("#new-idea-title").fill("Ý tưởng lưu và xóa");
-  await page.locator("#new-idea-content").fill("Nội dung giữ nguyên sau khi khôi phục.");
+  await page
+    .locator("#new-idea-content")
+    .fill("Nội dung giữ nguyên sau khi khôi phục.");
   await page.getByRole("button", { name: "Lưu ý tưởng" }).click();
   await page.locator("#select-all").check();
   await page.locator(".selection-bar [data-action=archive]").click();
   await expect(page.locator(".video-row")).toHaveCount(0);
   await page.locator(".utility-dropdown summary").click();
-  await expect(page.locator(".utility-popover [data-view=archive]")).toBeVisible();
-  await expect(page.locator(".utility-popover [data-view=trash]")).toBeVisible();
+  await expect(
+    page.locator(".utility-popover [data-view=archive]"),
+  ).toBeVisible();
+  await expect(
+    page.locator(".utility-popover [data-view=trash]"),
+  ).toBeVisible();
   await page.locator(".utility-popover [data-view=archive]").click();
   await expect(page.locator(".page-heading h1")).toContainText("Lưu trữ");
   await expect(page.locator(".video-row")).toHaveCount(1);
@@ -192,10 +265,14 @@ test("mobile toolbar has stable Super Content label and accessible archive/trash
   await stage(page, "Ý tưởng").click();
   await expect(page.locator(".video-row")).toHaveCount(1);
 });
-test("production stages show only heading; mobile viewport disallows page zoom", async ({ page }) => {
+test("production stages show only heading; mobile viewport disallows page zoom", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./");
-  const viewport = await page.locator('meta[name="viewport"]').getAttribute("content");
+  const viewport = await page
+    .locator('meta[name="viewport"]')
+    .getAttribute("content");
   expect(viewport).toContain("maximum-scale=1");
   expect(viewport).toContain("user-scalable=no");
   const stageTitles = [
@@ -212,7 +289,9 @@ test("production stages show only heading; mobile viewport disallows page zoom",
     await expect(page.locator(".list-foot")).toHaveCount(0);
   }
   expect(
-    await page.evaluate(() => getComputedStyle(document.documentElement).touchAction),
+    await page.evaluate(
+      () => getComputedStyle(document.documentElement).touchAction,
+    ),
   ).toBe("pan-x pan-y");
 });
 
@@ -247,8 +326,13 @@ test("full 20 → 7 workflow, stable IDs, script, offline persistence, archive a
     "Kịch bản dài cần được giữ nguyên. ".repeat(200);
   await page.locator("#script").fill(script);
   await page.getByRole("button", { name: "Thêm nguồn tham khảo" }).click();
-  await page.locator("#reference-input").fill("https://youtube.com/watch?v=example");
-  await page.locator("#reference-entry").getByRole("button", { name: "Thêm", exact: true }).click();
+  await page
+    .locator("#reference-input")
+    .fill("https://youtube.com/watch?v=example");
+  await page
+    .locator("#reference-entry")
+    .getByRole("button", { name: "Thêm", exact: true })
+    .click();
   await expect(page.locator(".reference-link")).toHaveCount(1);
   await page.locator("[data-field=notes]").fill("Luận điểm cần giữ");
   await expect(page.locator("#save-state")).toContainText("Đã lưu");

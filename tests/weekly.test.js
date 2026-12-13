@@ -1,3 +1,4 @@
+import { evaluateTwoSteps } from "./helpers/two-steps.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -191,15 +192,11 @@ test("weekly evaluation drops excluded noise by code before AI, then tags picks 
       content: { ...defaultCriteria(), exclude: "# Noise\naffirmations" },
     }),
     channels: async () => [{ enabled: true, youtube_channel_id: channelId }],
-    commit: async (_job, result) => {
-      committed = result;
-      return { ...job, status: "completed" };
-    },
+    commit: async () => ({ ...job, status: "completed" }),
   };
-  await stepResearchJob(
+  committed = await evaluateTwoSteps(
     { history: async () => [] },
     personal,
-    "job",
     {},
     {
       now: Date.parse("2026-11-08T12:00:00Z"),
@@ -414,7 +411,7 @@ test("weekly AI reads only the videos that can be shown (at most 15), never the 
     collected_at: "2026-11-08T00:00:00Z",
   }));
   let aiCalls = 0;
-  await stepResearchJob(
+  await evaluateTwoSteps(
     { history: async () => [] },
     {
       claim: async () => job,
@@ -424,7 +421,6 @@ test("weekly AI reads only the videos that can be shown (at most 15), never the 
       channels: async () => [{ enabled: true, youtube_channel_id: channelId }],
       commit: async () => ({ ...job, status: "completed" }),
     },
-    "job",
     { openaiKey: "server-only", youtubeKey: "test" },
     {
       now: Date.parse("2026-11-08T12:00:00Z"),

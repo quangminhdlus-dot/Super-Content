@@ -34,6 +34,7 @@ Lệnh `npm run rehearse` chạy hai lượt tuần trong cùng một ngày và 
 7. Rác từ tìm kiếm không lên trang và không vào Kênh gợi ý, với cả OpenAI lẫn Claude (PR 37).
 8. AI gọi không quá 30 lần mỗi lượt; AI chậm hoặc thiếu khóa thì lượt tuần vẫn kết thúc kèm cảnh báo.
 9. Lượt tuần tự báo số liệu của nó (`weekly_report`), không cắt bớt dữ liệu trong im lặng.
+10. Khi máy chủ đọc kho chậm như Render thật, AI vẫn có đủ thời gian của nó: phần chấm theo quy tắc và phần AI là hai bước riêng (lượt thật 13/12/2026 trên bản 04b1ce8: 0 lần gọi AI vì phần đọc 18.168 dòng đã dùng hết thời gian của bước). Diễn tập mô phỏng độ chậm bằng `latency` trong `runWeekly`.
 
 ## Quy trình từ nay
 

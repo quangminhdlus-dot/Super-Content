@@ -38,8 +38,19 @@ const WEEKLY_DAYS = 30,
   // One database call accepts at most 2,000 rows (supabase/002, 003). The evaluation keeps
   // the rows that matter (picks, suggested channels, best scores) well under that.
   EVALUATE_COMMIT_MAX = 1500,
-  // AI time inside one server step (the step itself may take 85 seconds).
-  AI_STEP_MS = 60000;
+  // AI time of the AI step, counted from the moment the AI work starts (the step itself
+  // may take 85 seconds). Real run 13/12/2026: counted from the start of a step that first
+  // read 18,168 rows, it was used up before the first call and no AI ran at all.
+  AI_STEP_MS = 60000,
+  // Analysis fields written by the AI step; cleared before the AI step writes them again.
+  AI_FIELDS = [
+    "evaluation_warnings",
+    "suggest_channel",
+    "topic",
+    "weekly_run",
+    "weekly_at",
+    "weekly_report",
+  ];
 export async function startResearchJob(repo, personal, input = {}) {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new ResearchError("JOB_INPUT", "Dữ liệu job không hợp lệ.");
@@ -141,8 +152,7 @@ export async function stepResearchJob(
     aiBudgetMs = AI_STEP_MS,
   } = {},
 ) {
-  const stepStarted = Date.now(),
-    job = await personal.claim(id);
+  const job = await personal.claim(id);
   if (["completed", "cancelled"].includes(job.status)) return job;
   const task = job.tasks[job.cursor],
     youtube = new YouTube(config.youtubeKey, {
@@ -385,6 +395,14 @@ export async function stepResearchJob(
     }
     if (task.type !== "evaluate")
       throw new ResearchError("JOB_TASK", "Loại lô không hợp lệ.");
+    // The evaluation runs in two steps: (1) read and score the whole pool by rules,
+    // (2) the AI step, which reads only the shortlist and has its own time.
+    if (task.phase === "ai")
+      return await aiStep(job, task, personal, youtube, config, {
+        fetcher,
+        signal,
+        aiBudgetMs,
+      });
     const [cache, history, memories, profile, channels] = await Promise.all([
       personal.cache(
         job.settings.kind === "weekly" ? now - FRESH_MS : null,
@@ -549,100 +567,16 @@ export async function stepResearchJob(
         ],
       });
     }
-    const ai = aiFrom(config, {
-        fetcher,
-        signal,
-        deadline: stepStarted + aiBudgetMs,
-      }),
-      comments = (id) => youtube.topComments(id),
+    const weekly = job.settings.kind === "weekly",
       warnings = [];
     if (cache.truncated)
       warnings.push(
         "Kho tạm có nhiều video mới hơn mức một lượt đọc được; lượt này ưu tiên video vừa đọc, một phần video của lượt khác trong ngày không được dùng để so sánh.",
       );
-    // The fast model sorts titles into circles first, so search noise never reaches the page.
     candidates.sort((a, b) => b.analysis.score - a.analysis.score);
-    warnings.push(
-      ...(await triageCircles(candidates.slice(0, TRIAGE_MAX), criteria, ai)),
-    );
-    candidates.sort((a, b) => b.analysis.score - a.analysis.score);
-    const share = criteria.content.core_share,
-      isShort = (v) => videoFormat(v.duration_seconds) === "short",
-      long = candidates.filter((v) => !isShort(v)),
-      shorts = candidates.filter(isShort),
-      weekly = job.settings.kind === "weekly",
-      shortLimit = weekly ? SHORTS_PICKS : 0,
-      // AI reads the videos that would be shown (rule picks first), so every pick gets title ideas.
-      aiMax = weekly ? 15 : 12,
-      longFirst = pickWeekly(
-        long,
-        Math.min(job.settings.result_limit, aiMax - shortLimit),
-        share,
-      ),
-      shortFirst = pickWeekly(shorts, shortLimit, share),
-      aiPool = [
-        ...longFirst,
-        ...shortFirst,
-        ...long.filter((v) => !longFirst.includes(v)),
-      ].slice(0, aiMax);
-    warnings.push(
-      ...(await evaluatePersonalAI(aiPool, criteria, memories, {
-        ...ai,
-        comments,
-      })),
-    );
-    candidates.sort((a, b) => b.analysis.score - a.analysis.score);
-    const longPicks = pickWeekly(
-        aiPool.filter((v) => !isShort(v)),
-        job.settings.result_limit,
-        share,
-      ),
-      shortPicks = pickWeekly(aiPool.filter(isShort), shortLimit, share),
-      picks = [...longPicks, ...shortPicks],
-      chosen = new Set(picks.map((v) => v.youtube_id));
-    // Unknown channels with a clear outlier in the audience's circle become "Kênh gợi ý theo dõi".
-    for (const v of candidates)
-      if (
-        v.analysis.source_kind === "discovery" &&
-        (v.analysis.view_ratio || 0) >= ADJACENT_MIN_RATIO &&
-        ["core", "adjacent"].includes(v.analysis.circle)
-      )
-        v.analysis = { ...v.analysis, suggest_channel: true };
-    if (weekly) {
-      // One AI call groups the week's long picks into topics; each Short stays its own card.
-      const { topics, warning } = await groupTopics(
-        longPicks,
-        criteria.content,
-        ai,
-      );
-      if (warning) warnings.push(warning);
-      for (const v of shortPicks)
-        topics.set(v.youtube_id, {
-          id: v.youtube_id,
-          title: v.title,
-          why: "",
-          pillar: null,
-          format: "short",
-        });
-      for (const v of picks)
-        v.analysis = {
-          ...v.analysis,
-          topic: topics.get(v.youtube_id),
-          weekly_run: job.run_id,
-          weekly_at: job.created_at,
-        };
-    }
-    if (ai.usage.length)
-      console.info(
-        JSON.stringify({
-          event: "ai_usage",
-          provider: ai.provider,
-          calls: ai.usage.length,
-          input_tokens: ai.usage.reduce((n, u) => n + u.input, 0),
-          output_tokens: ai.usage.reduce((n, u) => n + u.output, 0),
-          usd: usageCost(ai.usage),
-        }),
-      );
+    // What this run saw, in numbers. The AI step adds its part, then the report is
+    // logged on the server and kept on the picks, so a thin result can be explained.
+    let report = null;
     if (weekly) {
       const searched = new Set(
           pool.flatMap((v) => v.sources.filter((s) => discoverySources.has(s))),
@@ -652,9 +586,7 @@ export async function stepResearchJob(
         warnings.push(
           `Tìm kiếm YouTube chỉ có kết quả cho ${searched}/${planned} cụm từ của tuần (thường do hết lượt tìm kiếm trong ngày); phần khám phá kênh mới tuần này mỏng hơn bình thường.`,
         );
-      // What this run saw, in numbers: logged on the server and kept on the picks, so a
-      // thin result can be explained from the database without guessing.
-      const report = {
+      report = {
         pool: pool.length,
         pool_truncated: Boolean(cache.truncated),
         candidates: candidates.length + excluded.length,
@@ -669,40 +601,28 @@ export async function stepResearchJob(
           .length,
         searches_with_results: searched,
         searches_planned: planned,
-        triaged: candidates.filter(
-          (v) => v.analysis.circle_source === "ai-triage",
-        ).length,
-        ai_provider: ai.provider,
-        ai_calls: ai.usage.length,
-        picks_long: longPicks.length,
-        picks_short: shortPicks.length,
-        api_units: job.api_units + youtube.units,
-        warnings: warnings.length,
       };
-      console.info(JSON.stringify({ event: "weekly_report", ...report }));
-      for (const v of picks)
-        v.analysis = { ...v.analysis, weekly_report: report };
     }
-    // Preserve original collection time and avoid creating a fabricated fresh statistics snapshot on a cache-only search.
-    // Shown rows go first; the batch stays under the database limit however large the week is.
-    const rank = (v) =>
-        chosen.has(v.youtube_id) ? 2 : v.analysis.suggest_channel ? 1 : 0,
-      evaluationItems = [
-        ...candidates
-          .slice()
-          .sort(
-            (a, b) => rank(b) - rank(a) || b.analysis.score - a.analysis.score,
-          )
-          .map((v) => ({
-            ...v,
-            analysis: { ...v.analysis, evaluation_warnings: warnings },
-            proposed: chosen.has(v.youtube_id),
-            cache_evaluation: true,
-          })),
-        ...excludedItems,
-      ].slice(0, EVALUATE_COMMIT_MAX);
+    // Rule scores for every candidate (best first, under the database limit); the AI step
+    // then reads only the shortlist: the titles that can reach the page.
     return personal.commit(job, {
-      items: evaluationItems,
+      items: [
+        ...candidates.map((v) => ({
+          ...v,
+          analysis: { ...v.analysis, evaluation_warnings: warnings },
+          proposed: false,
+          cache_evaluation: true,
+        })),
+        ...excludedItems,
+      ].slice(0, EVALUATE_COMMIT_MAX),
+      task: {
+        ...task,
+        phase: "ai",
+        ids: candidates.slice(0, TRIAGE_MAX).map((v) => v.youtube_id),
+        warnings,
+        report,
+      },
+      done: false,
       units: youtube.units,
     });
   } catch (error) {
@@ -729,4 +649,153 @@ export async function stepResearchJob(
     );
     throw safe;
   }
+}
+
+// Step 2 of the evaluation: AI sorts the shortlist into circles, reads the videos that
+// would be shown, picks the week and groups topics. It reads only the shortlist (at most
+// TRIAGE_MAX rows), and its AI time starts here, not at the start of the scoring step.
+async function aiStep(
+  job,
+  task,
+  personal,
+  youtube,
+  config,
+  { fetcher, signal, aiBudgetMs },
+) {
+  const [rows, memories, profile] = await Promise.all([
+    personal.videosByIds(task.ids || []),
+    personal.memories(),
+    personal.profile(job.criteria_version),
+  ]);
+  const criteria = profile
+      ? { ...profile, content: normalizeCriteria(profile.content) }
+      : { id: null, content: defaultCriteria() },
+    candidates = rows
+      .map((r) => {
+        const analysis = { ...(r.analysis || {}) };
+        for (const key of AI_FIELDS) delete analysis[key];
+        return {
+          ...r.data,
+          sources: r.sources,
+          collected_at: r.collected_at,
+          analysis,
+        };
+      })
+      .filter((v) => typeof v.analysis.score === "number")
+      .sort((a, b) => b.analysis.score - a.analysis.score),
+    ai = aiFrom(config, {
+      fetcher,
+      signal,
+      deadline: Date.now() + aiBudgetMs,
+    }),
+    comments = (id) => youtube.topComments(id),
+    warnings = [...(task.warnings || [])];
+  // The fast model sorts titles into circles first, so search noise never reaches the page.
+  warnings.push(...(await triageCircles(candidates, criteria, ai)));
+  candidates.sort((a, b) => b.analysis.score - a.analysis.score);
+  const share = criteria.content.core_share,
+    isShort = (v) => videoFormat(v.duration_seconds) === "short",
+    long = candidates.filter((v) => !isShort(v)),
+    shorts = candidates.filter(isShort),
+    weekly = job.settings.kind === "weekly",
+    shortLimit = weekly ? SHORTS_PICKS : 0,
+    // AI reads the videos that would be shown (rule picks first), so every pick gets title ideas.
+    aiMax = weekly ? 15 : 12,
+    longFirst = pickWeekly(
+      long,
+      Math.min(job.settings.result_limit, aiMax - shortLimit),
+      share,
+    ),
+    shortFirst = pickWeekly(shorts, shortLimit, share),
+    aiPool = [
+      ...longFirst,
+      ...shortFirst,
+      ...long.filter((v) => !longFirst.includes(v)),
+    ].slice(0, aiMax);
+  warnings.push(
+    ...(await evaluatePersonalAI(aiPool, criteria, memories, {
+      ...ai,
+      comments,
+    })),
+  );
+  candidates.sort((a, b) => b.analysis.score - a.analysis.score);
+  const longPicks = pickWeekly(
+      aiPool.filter((v) => !isShort(v)),
+      job.settings.result_limit,
+      share,
+    ),
+    shortPicks = pickWeekly(aiPool.filter(isShort), shortLimit, share),
+    picks = [...longPicks, ...shortPicks],
+    chosen = new Set(picks.map((v) => v.youtube_id));
+  // Unknown channels with a clear outlier in the audience's circle become "Kênh gợi ý theo dõi".
+  for (const v of candidates)
+    if (
+      v.analysis.source_kind === "discovery" &&
+      (v.analysis.view_ratio || 0) >= ADJACENT_MIN_RATIO &&
+      ["core", "adjacent"].includes(v.analysis.circle)
+    )
+      v.analysis = { ...v.analysis, suggest_channel: true };
+  if (weekly) {
+    // One AI call groups the week's long picks into topics; each Short stays its own card.
+    const { topics, warning } = await groupTopics(
+      longPicks,
+      criteria.content,
+      ai,
+    );
+    if (warning) warnings.push(warning);
+    for (const v of shortPicks)
+      topics.set(v.youtube_id, {
+        id: v.youtube_id,
+        title: v.title,
+        why: "",
+        pillar: null,
+        format: "short",
+      });
+    for (const v of picks)
+      v.analysis = {
+        ...v.analysis,
+        topic: topics.get(v.youtube_id),
+        weekly_run: job.run_id,
+        weekly_at: job.created_at,
+      };
+  }
+  if (ai.usage.length)
+    console.info(
+      JSON.stringify({
+        event: "ai_usage",
+        provider: ai.provider,
+        calls: ai.usage.length,
+        input_tokens: ai.usage.reduce((n, u) => n + u.input, 0),
+        output_tokens: ai.usage.reduce((n, u) => n + u.output, 0),
+        usd: usageCost(ai.usage),
+      }),
+    );
+  if (weekly && task.report) {
+    const report = {
+      ...task.report,
+      shortlist: candidates.length,
+      triaged: candidates.filter(
+        (v) => v.analysis.circle_source === "ai-triage",
+      ).length,
+      ai_provider: ai.provider,
+      ai_calls: ai.usage.length,
+      picks_long: longPicks.length,
+      picks_short: shortPicks.length,
+      api_units: job.api_units + youtube.units,
+      warnings: warnings.length,
+    };
+    console.info(JSON.stringify({ event: "weekly_report", ...report }));
+    for (const v of picks)
+      v.analysis = { ...v.analysis, weekly_report: report };
+  }
+  // Preserve original collection time and avoid creating a fabricated fresh statistics snapshot.
+  return personal.commit(job, {
+    items: candidates.map((v) => ({
+      ...v,
+      analysis: { ...v.analysis, evaluation_warnings: warnings },
+      proposed: chosen.has(v.youtube_id),
+      cache_evaluation: true,
+    })),
+    units: youtube.units,
+  });
 }
