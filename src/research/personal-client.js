@@ -4,6 +4,7 @@ import {
   defaultCriteria,
   validateCriteria,
   importChannels,
+  CORE_SHARE,
 } from "../../shared/personalization.js";
 const empty = () => ({
   channels: [],
@@ -318,4 +319,28 @@ export function suggestionGroups(rows, followed = [], dismissed = []) {
     .sort(
       (a, b) => (b.videos[0].view_ratio || 0) - (a.videos[0].view_ratio || 0),
     );
+}
+// Target share of the core circle from the latest saved criteria (70 when none was saved).
+export async function coreShare(user) {
+  const pick = (content) => {
+    const n = Number(content?.core_share);
+    return Number.isFinite(n) ? n : CORE_SHARE;
+  };
+  try {
+    if (!cloud || !user) {
+      const v = (await local(user)).versions
+        .slice()
+        .sort((a, b) => b.revision - a.revision)[0];
+      return pick(v?.content);
+    }
+    const { data, error } = await cloud
+      .from("content_criteria_versions")
+      .select("content,revision")
+      .eq("user_id", user.id)
+      .order("revision", { ascending: false })
+      .limit(1);
+    return error || !data?.length ? CORE_SHARE : pick(data[0].content);
+  } catch {
+    return CORE_SHARE;
+  }
 }

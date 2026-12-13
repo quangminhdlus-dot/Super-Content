@@ -79,6 +79,16 @@ export function topicNotes(topic, videos) {
     `Nghiên cứu: ${topic.why || "Chủ đề từ lượt nghiên cứu tuần."}`,
   ];
   if (topic.pillar) lines.push(`Trụ cột: ${topic.pillar}`);
+  // The topic's circle is the one most of its videos belong to; it feeds the idea bank balance bar.
+  const tally = { core: 0, adjacent: 0 };
+  for (const v of videos)
+    if (v.analysis?.circle in tally) tally[v.analysis.circle]++;
+  const circle =
+    tally.core || tally.adjacent
+      ? tally.core >= tally.adjacent
+        ? "core"
+        : "adjacent"
+      : null;
   lines.push("Video bằng chứng:");
   for (const v of videos) {
     const r = v.analysis?.view_ratio;
@@ -91,6 +101,7 @@ export function topicNotes(topic, videos) {
     for (const t of a.champion_titles || [])
       lines.push(`  Gợi ý cho Champion: ${t}`);
   }
+  if (circle) lines.push(`Vòng: ${CIRCLES[circle]}`);
   return lines.join("\n");
 }
 const CIRCLES = { core: "Vòng lõi", adjacent: "Vòng lân cận" };
