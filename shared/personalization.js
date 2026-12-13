@@ -26,6 +26,8 @@ export const SCORE_PARTS = { outlier: 50, debate: 25, fit: 25 };
 export const CORE_SHARE = 70;
 // An adjacent-circle video must beat its own channel's median by at least this much.
 export const ADJACENT_MIN_RATIO = 3;
+// A core-circle video must at least clearly beat its channel's usual level (virality first).
+export const CORE_MIN_RATIO = 1.5;
 // Five Champion pillars and target share of the content mix (public, from the approved SPEC).
 export const PILLARS = [
   { id: "vung_vang", name: "Vững vàng", target: 25 },
@@ -420,11 +422,18 @@ export function pickWeekly(candidates, limit, share = CORE_SHARE) {
       .filter((v) => v.analysis?.circle !== "outside")
       .sort((a, b) => b.analysis.score - a.analysis.score),
     coreSlots = Math.round((limit * share) / 100),
-    core = sorted.filter((v) => v.analysis.circle === "core"),
-    adjacent = sorted.filter(
+    lift = (v) =>
+      Math.max(v.analysis.view_ratio || 0, v.analysis.growth_ratio || 0),
+    // Without enough channel history the ratio is unknown: a core video is then not held back.
+    unmeasured = (v) =>
+      v.analysis.view_ratio == null && v.analysis.growth_ratio == null,
+    core = sorted.filter(
       (v) =>
-        v.analysis.circle !== "core" &&
-        (v.analysis.view_ratio || 0) >= ADJACENT_MIN_RATIO,
+        v.analysis.circle === "core" &&
+        (unmeasured(v) || lift(v) >= CORE_MIN_RATIO),
+    ),
+    adjacent = sorted.filter(
+      (v) => v.analysis.circle !== "core" && lift(v) >= ADJACENT_MIN_RATIO,
     );
   const picks = core.slice(0, coreSlots);
   for (const v of adjacent) {

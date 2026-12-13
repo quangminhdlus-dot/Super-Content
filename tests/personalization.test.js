@@ -132,13 +132,14 @@ test("AI gets the criteria version and top comments, decides the circle and sugg
   assert.match(v.analysis.debate, /tranh luận/);
   assert.equal(JSON.stringify(profile), original);
 });
-test("weekly picks keep 70% for the core circle and let adjacent videos in only when they explode", () => {
+test("weekly picks keep 70% for the core circle, need 1.5x for core and 3x for adjacent", () => {
   const mk = (id, circle, score, view_ratio) => ({
     youtube_id: id,
     analysis: { circle, score, view_ratio },
   });
   const list = [
-    ...Array.from({ length: 12 }, (_, i) => mk(`c${i}`, "core", 50 - i, 1)),
+    ...Array.from({ length: 12 }, (_, i) => mk(`c${i}`, "core", 50 - i, 2)),
+    mk("c-flat", "core", 99, 0.6),
     mk("a-hot", "adjacent", 90, 6),
     mk("a-mild", "adjacent", 95, 1.5),
     mk("u-hot", "unknown", 80, 4),
@@ -148,6 +149,8 @@ test("weekly picks keep 70% for the core circle and let adjacent videos in only 
   assert.equal(ids.length, 10);
   assert.ok(ids.includes("a-hot") && ids.includes("u-hot"));
   assert.ok(!ids.includes("a-mild") && !ids.includes("out"));
+  // Virality first: a core video below 1.5x its channel's usual views is not shown.
+  assert.ok(!ids.includes("c-flat"));
   assert.equal(ids.filter((id) => id.startsWith("c")).length, 8);
 });
 test("100 channel jobs are persisted as resumable steps; cache-only research never calls YouTube", async () => {

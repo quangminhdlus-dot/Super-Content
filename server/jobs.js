@@ -385,18 +385,26 @@ export async function stepResearchJob(
       // Top comments tell the AI what the audience argues about (1 API unit per video).
       comments: (id) => youtube.topComments(id),
     };
+    // AI reads the videos that would be shown (rule picks first), so every pick gets title ideas.
+    const aiMax = job.settings.kind === "weekly" ? 15 : 12,
+      share = criteria.content.core_share,
+      first = pickWeekly(
+        candidates,
+        Math.min(job.settings.result_limit, aiMax),
+        share,
+      ),
+      aiPool = [
+        ...first,
+        ...candidates.filter((v) => !first.includes(v)),
+      ].slice(0, aiMax);
     const warnings = await evaluatePersonalAI(
-      candidates.slice(0, job.settings.kind === "weekly" ? 15 : 12),
+      aiPool,
       criteria,
       memories,
       aiConfig,
     );
     candidates.sort((a, b) => b.analysis.score - a.analysis.score);
-    const picks = pickWeekly(
-        candidates,
-        job.settings.result_limit,
-        criteria.content.core_share,
-      ),
+    const picks = pickWeekly(aiPool, job.settings.result_limit, share),
       chosen = new Set(picks.map((v) => v.youtube_id));
     if (job.settings.kind === "weekly") {
       // One AI call groups the week's picks into topics; without a key each video is its own topic.
