@@ -92,7 +92,9 @@ test("weekly job reads every followed channel for the last 30 days, then discove
   const types = started.tasks.map((t) => t.type);
   assert.deepEqual(types.slice(0, 2), ["channel", "channel"]);
   assert.equal(types.filter((t) => t === "discover").length, 24);
-  assert.deepEqual(types.slice(-2), ["baselines", "evaluate"]);
+  // Unknown channels are judged by subscribers read with the search: no baselines step.
+  assert.deepEqual(types.slice(-1), ["evaluate"]);
+  assert.ok(!types.includes("baselines"));
   assert.equal(
     (Date.parse(started.settings.published_before) -
       Date.parse(started.settings.discovery_after)) /

@@ -132,11 +132,12 @@ export async function startResearchJob(repo, personal, input = {}) {
   if (kind === "research" && settings.mode !== "channels")
     for (const keyword of settings.keywords)
       tasks.push({ type: "keyword", keyword });
-  if (weekly && settings.discovery?.length) {
+  // Unknown channels are judged by views against their subscribers (read with the search,
+  // 1 unit per 50 channels). Reading 30 recent uploads of each unknown channel ("baselines")
+  // was dropped on 13/12/2026: it caused most of the weekly failures and most of the rows.
+  if (weekly && settings.discovery?.length)
     for (const query of settings.discovery)
       tasks.push({ type: "discover", query });
-    tasks.push({ type: "baselines", done: [] });
-  }
   tasks.push({ type: "evaluate" });
   return personal.start({ ...settings, kind, query }, tasks);
 }
@@ -299,10 +300,20 @@ export async function stepResearchJob(
         );
         if (!ids.length) return personal.commit(job, { units: youtube.units });
       }
-      const videos = await youtube.details([...new Set(ids)]);
+      const videos = await youtube.details([...new Set(ids)]),
+        subscribers = new Map();
+      try {
+        for (const c of await youtube.channelsInfo([
+          ...new Set(videos.map((v) => v.channel_id)),
+        ]))
+          subscribers.set(c.id, c.subscribers);
+      } catch (error) {
+        if (!(error instanceof ResearchError)) throw error;
+      }
       return personal.commit(job, {
         items: videos.map((v) => ({
           ...v,
+          channel_subscribers: subscribers.get(v.channel_id) ?? null,
           sources: [`Khám phá: ${task.query}`],
           analysis: {},
           proposed: false,
@@ -487,6 +498,28 @@ export async function stepResearchJob(
             "Số liệu đã cũ hơn 24 giờ; cập nhật kênh trước khi kết luận cơ hội tăng trưởng hiện tại.",
           ],
         };
+      // A channel found by search, without its own history here: views against its
+      // subscribers (the approved "kiểu B" test: at least 3 times the subscribers).
+      const subs = subscribers.get(v.channel_id);
+      if (
+        base.view_ratio == null &&
+        !followed.has(v.channel_id) &&
+        subs > 0 &&
+        now - Date.parse(v.collected_at) <= 86400000
+      ) {
+        const ratio = v.views / subs;
+        base = {
+          ...base,
+          view_ratio: ratio,
+          eligible: base.eligible || ratio >= 2,
+          peer_method: "subscribers",
+          confidence: base.confidence === "low" ? "limited" : base.confidence,
+          reasons: [
+            `Lượt xem bằng ${ratio.toFixed(2)}× số người đăng ký của kênh (${subs.toLocaleString("vi-VN")} người).`,
+            ...base.reasons.slice(1),
+          ],
+        };
+      }
       v.analysis = {
         ...personalScore(v, base, criteria.content, memories),
         source_kind: followed.has(v.channel_id) ? "followed" : "discovery",

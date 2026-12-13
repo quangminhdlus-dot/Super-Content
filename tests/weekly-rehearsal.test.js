@@ -15,6 +15,7 @@ import {
 } from "./helpers/weekly-rehearsal.js";
 import { circleOfTitle } from "./helpers/youtube-world.js";
 import { CACHE_MAX } from "../server/personal-repository.js";
+import { weeklyRunner } from "../server/weekly-runner.js";
 
 const quiet = (t) => {
   t.mock.method(console, "info", () => {});
@@ -209,4 +210,26 @@ test("diễn tập: máy chủ đọc kho chậm như Render thật thì AI vẫ
     report.byType.evaluate.rows < 10000,
     `một bước chấm đọc ${report.byType.evaluate.rows} dòng`,
   );
+});
+
+test("diễn tập: đường chạy của GitHub Actions (weeklyRunner) đi trọn lượt tuần trong một lần gọi", async (t) => {
+  quiet(t);
+  const stage = await createStage({ followed: 12, unknown: 300 }),
+    run = weeklyRunner(
+      stage.admin,
+      { youtubeKey: "rehearsal", openaiKey: "rehearsal" },
+      { stepOptions: { fetcher: stage.world.fetcher } },
+    );
+  const first = await run({ force: true, deadline: Date.now() + 120000 });
+  assert.equal(first.done, true);
+  assert.equal(first.results[0].state, "done");
+  // The same week again without "force" is skipped, so a repeated schedule costs nothing.
+  const again = await run({ deadline: Date.now() + 120000 });
+  assert.equal(again.results[0].skipped, true);
+  const picks = (
+    await stage.db.query(
+      "select count(*)::int n from super_content.content_research_videos where analysis->>'weekly_run' is not null",
+    )
+  ).rows[0].n;
+  assert.ok(picks >= 12);
 });
