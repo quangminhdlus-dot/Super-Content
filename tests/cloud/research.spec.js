@@ -183,6 +183,7 @@ test("configured research UI calls the authenticated server, shows errors and im
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
   await expect(page.locator("dialog")).not.toBeVisible();
   await page.locator(".research-shortcut").click();
+  await page.getByRole("button", { name: "Tự nghiên cứu", exact: true }).click();
   await page
     .locator("#mission-description")
     .fill(
@@ -203,6 +204,7 @@ test("configured research UI calls the authenticated server, shows errors and im
     .click();
   await expect(page.locator(".video-row")).toHaveCount(2);
   await page.locator(".research-shortcut").click();
+  await page.getByRole("button", { name: "Tự nghiên cứu", exact: true }).click();
   fail = true;
   await page.getByRole("button", { name: "Quét ngay", exact: true }).click();
   await expect(page.locator("#research-status")).toContainText("hết hạn mức");

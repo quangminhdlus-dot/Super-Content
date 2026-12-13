@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 async function openResearch(page) {
   await page.locator(".research-shortcut").click();
+  await page.getByRole("button", { name: "Tự nghiên cứu", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Nghiên cứu YouTube", exact: true }),
   ).toBeVisible();
@@ -79,16 +80,16 @@ test("research settings persist; proposals remain separate and selected imports 
     .click();
   await page.locator("#bulk-channels").fill("https://evil.test/@channel");
   await page
-    .getByRole("button", { name: "Nhập danh sách kênh", exact: true })
+    .getByRole("button", { name: "Thêm kênh", exact: true })
     .click();
   await expect(page.locator("#personal-status")).toContainText("1 dòng lỗi");
   await page.locator("#bulk-channels").fill("https://www.youtube.com/@example");
   await page
-    .getByRole("button", { name: "Nhập danh sách kênh", exact: true })
+    .getByRole("button", { name: "Thêm kênh", exact: true })
     .click();
   await expect(page.locator(".channel-row")).toHaveCount(1);
   await page
-    .getByRole("button", { name: "Nghiên cứu & Đề xuất", exact: true })
+    .getByRole("button", { name: "Tự nghiên cứu", exact: true })
     .click();
   await page.locator("#new-keyword").fill("Nội dung thực tế");
   await page

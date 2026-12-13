@@ -67,3 +67,7 @@ export function visible(v, view) {
   if (view === "archive") return !!v.archived_at;
   return !v.archived_at && displayStage(v.stage) === view;
 }
+// Ideas accepted from research start their notes with "Nguồn: " and keep the YouTube link.
+export const fromResearch = (v) =>
+  /^Nguồn: /.test(v?.notes || "") &&
+  /^https:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//.test(v?.source_url || "");

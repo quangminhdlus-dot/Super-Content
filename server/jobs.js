@@ -9,13 +9,21 @@ import {
   normalizeText,
 } from "../shared/personalization.js";
 import { evaluatePersonalAI } from "./personal-ai.js";
+import { groupTopics } from "./weekly-topics.js";
+import { exclusionTerms, excludedBy } from "../shared/personalization.js";
+const WEEKLY_DAYS = 30,
+  WEEKLY_PICKS = 12;
 export async function startResearchJob(repo, personal, input = {}) {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new ResearchError("JOB_INPUT", "Dữ liệu job không hợp lệ.");
   if (input.mission) return startMissionJob(repo, personal, input);
-  const { kind = "research", query = "" } = input;
+  const { kind = "research", query = "" } = input,
+    only =
+      Array.isArray(input.channel_ids) && input.channel_ids.length
+        ? new Set(input.channel_ids.slice(0, 500).map(String))
+        : null;
   if (
-    !["research", "refresh"].includes(kind) ||
+    !["research", "refresh", "weekly"].includes(kind) ||
     typeof query !== "string" ||
     query.length > 200
   )
@@ -34,18 +42,38 @@ export async function startResearchJob(repo, personal, input = {}) {
       result_limit: 10,
     },
     channels = await personal.channels(),
-    active = channels.filter((c) => c.enabled && !c.duplicate_of);
+    active = channels.filter(
+      (c) => c.enabled && !c.duplicate_of && (!only || only.has(String(c.id))),
+    );
+  const weekly = kind === "weekly",
+    today = new Date();
   const settings = validateSettings(
     {
       ...raw,
       channels: active.map((c) => ({ url: c.url })),
-      mode: kind === "refresh" ? "channels" : raw?.mode,
+      mode:
+        kind === "refresh"
+          ? "channels"
+          : weekly
+            ? raw?.keywords?.length
+              ? "combined"
+              : "channels"
+            : raw?.mode,
+      ...(weekly
+        ? {
+            published_after: new Date(today - WEEKLY_DAYS * 86400000)
+              .toISOString()
+              .slice(0, 10),
+            published_before: today.toISOString().slice(0, 10),
+            result_limit: WEEKLY_PICKS,
+          }
+        : {}),
     },
-    new Date(),
+    today,
   );
   // validateSettings receives a Date below; JSON query cannot select another account or destination.
   const tasks = [];
-  if (kind === "refresh")
+  if (kind === "refresh" || weekly)
     for (const c of active)
       tasks.push({
         type: "channel",
@@ -54,7 +82,7 @@ export async function startResearchJob(repo, personal, input = {}) {
         page_token: null,
         watermark: c.last_video_at,
       });
-  if (kind === "research" && settings.mode !== "channels")
+  if ((kind === "research" || weekly) && settings.mode !== "channels")
     for (const keyword of settings.keywords)
       tasks.push({ type: "keyword", keyword });
   tasks.push({ type: "evaluate" });
@@ -103,14 +131,24 @@ export async function stepResearchJob(
       const row = await personal.channel(task.row_id);
       if (!row || !row.enabled || row.duplicate_of)
         return personal.commit(job, {});
-      const resolved =
-        row.youtube_channel_id && row.uploads
-          ? {
-              id: row.youtube_channel_id,
-              title: row.title,
-              uploads: row.uploads,
-            }
-          : await youtube.resolve(parseChannel(row.url));
+      let resolved;
+      try {
+        resolved =
+          row.youtube_channel_id && row.uploads
+            ? {
+                id: row.youtube_channel_id,
+                title: row.title,
+                uploads: row.uploads,
+              }
+            : await youtube.resolve(parseChannel(row.url));
+      } catch (error) {
+        // A wrong handle must not stall the whole batch: record the check and move on.
+        if (error?.code !== "CHANNEL_NOT_FOUND") throw error;
+        return personal.commit(job, {
+          units: youtube.units,
+          channel: { row_id: row.id, id: null, title: "", uploads: null },
+        });
+      }
       const channels = await personal.channels();
       if (
         channels.some(
@@ -263,6 +301,21 @@ export async function stepResearchJob(
         statistics_as_of: v.collected_at,
       };
     }
+    // Cheapest filter first: drop known noise by code before any AI call.
+    const terms = exclusionTerms(criteria.content.exclude),
+      excluded = [];
+    for (let i = candidates.length - 1; i >= 0; i--) {
+      const term = excludedBy(candidates[i], terms);
+      if (!term) continue;
+      const [v] = candidates.splice(i, 1);
+      v.analysis = { ...v.analysis, excluded: term, score: 0 };
+      excluded.push(v);
+    }
+    const excludedItems = excluded.map((v) => ({
+      ...v,
+      proposed: false,
+      cache_evaluation: true,
+    }));
     if (job.settings.mission) {
       const mission = job.settings.mission,
         plan = job.settings.search_plan;
@@ -301,39 +354,66 @@ export async function stepResearchJob(
           }));
       evaluated.sort((a, b) => b.analysis.score - a.analysis.score);
       return personal.commit(job, {
-        items: evaluated.map((v, i) => ({
-          ...v,
-          analysis: {
-            ...v.analysis,
-            selected_for_mission: i < job.settings.result_limit,
-            evaluation_warnings: [
-              ...(v.analysis.evaluation_warnings || []),
-              "Sàng lọc tối đa 2.000 hồ sơ gần nhất; AI đánh giá tối đa 20 video/lượt.",
-            ],
-          },
-          proposed: i < job.settings.result_limit,
-          cache_evaluation: true,
-        })),
+        items: [
+          ...excludedItems,
+          ...evaluated.map((v, i) => ({
+            ...v,
+            analysis: {
+              ...v.analysis,
+              selected_for_mission: i < job.settings.result_limit,
+              evaluation_warnings: [
+                ...(v.analysis.evaluation_warnings || []),
+                "Sàng lọc tối đa 2.000 hồ sơ gần nhất; AI đánh giá tối đa 20 video/lượt.",
+              ],
+            },
+            proposed: i < job.settings.result_limit,
+            cache_evaluation: true,
+          })),
+        ],
       });
     }
     candidates.sort((a, b) => b.analysis.score - a.analysis.score);
+    const aiConfig = {
+      key: config.openaiKey,
+      model: config.openaiModel,
+      fetcher,
+      signal,
+    };
     const warnings = await evaluatePersonalAI(
-      candidates.slice(0, 12),
+      candidates.slice(0, job.settings.kind === "weekly" ? 15 : 12),
       criteria,
       memories,
-      { key: config.openaiKey, model: config.openaiModel, fetcher, signal },
+      aiConfig,
     );
     candidates.sort((a, b) => b.analysis.score - a.analysis.score);
-    const chosen = new Set(
-      candidates.slice(0, job.settings.result_limit).map((v) => v.youtube_id),
-    );
+    const picks = candidates.slice(0, job.settings.result_limit),
+      chosen = new Set(picks.map((v) => v.youtube_id));
+    if (job.settings.kind === "weekly") {
+      // One AI call groups the week's picks into topics; without a key each video is its own topic.
+      const { topics, warning } = await groupTopics(
+        picks,
+        criteria.content,
+        aiConfig,
+      );
+      if (warning) warnings.push(warning);
+      for (const v of picks)
+        v.analysis = {
+          ...v.analysis,
+          topic: topics.get(v.youtube_id),
+          weekly_run: job.run_id,
+          weekly_at: job.created_at,
+        };
+    }
     // Preserve original collection time and avoid creating a fabricated fresh statistics snapshot on a cache-only search.
-    const evaluationItems = candidates.map((v) => ({
-      ...v,
-      analysis: { ...v.analysis, evaluation_warnings: warnings },
-      proposed: chosen.has(v.youtube_id),
-      cache_evaluation: true,
-    }));
+    const evaluationItems = [
+      ...excludedItems,
+      ...candidates.map((v) => ({
+        ...v,
+        analysis: { ...v.analysis, evaluation_warnings: warnings },
+        proposed: chosen.has(v.youtube_id),
+        cache_evaluation: true,
+      })),
+    ];
     return personal.commit(job, { items: evaluationItems });
   } catch (error) {
     const safe =

@@ -6,9 +6,10 @@ test("natural-language missions persist, separate method/source and preserve lon
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("./");
   await page.locator(".research-shortcut").click();
+  await page.getByRole("button", { name: "Tự nghiên cứu", exact: true }).click();
   await expect(page.locator("#search-method")).toHaveValue("description");
   await page
-    .getByRole("button", { name: "Tiêu chuẩn nội dung", exact: true })
+    .getByRole("button", { name: "Tiêu chuẩn & bộ lọc", exact: true })
     .click();
   await page
     .locator("[name=topics]")
@@ -18,7 +19,7 @@ test("natural-language missions persist, separate method/source and preserve lon
     .click();
   await expect(page.locator("#personal-status")).toContainText("Đã lưu");
   await page
-    .getByRole("button", { name: "Nghiên cứu & Đề xuất", exact: true })
+    .getByRole("button", { name: "Tự nghiên cứu", exact: true })
     .click();
   const description =
     "Tôi muốn tìm nội dung dành cho người 30–40 tuổi đã có gia đình nhưng mất phương hướng.\n\nƯu tiên câu chuyện thật, có góc nhìn sâu sắc và hướng hành động thiết thực.";
@@ -46,7 +47,7 @@ test("natural-language missions persist, separate method/source and preserve lon
   await page.locator("#search-method").selectOption("keywords");
   await expect(page.locator("#mission-description")).toHaveCount(0);
   await page
-    .getByRole("button", { name: "Tiêu chuẩn nội dung", exact: true })
+    .getByRole("button", { name: "Tiêu chuẩn & bộ lọc", exact: true })
     .click();
   await expect(page.locator("[name=topics]")).toHaveValue(
     "Tiêu chuẩn lâu dài về giá trị và lãnh đạo",
@@ -54,6 +55,7 @@ test("natural-language missions persist, separate method/source and preserve lon
   await expect(page.locator(".history-item")).toHaveCount(1);
   await page.reload();
   await page.locator(".research-shortcut").click();
+  await page.getByRole("button", { name: "Tự nghiên cứu", exact: true }).click();
   await page.locator(".mission-options summary").click();
   await page
     .locator("#saved-mission")

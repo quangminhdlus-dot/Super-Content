@@ -8,6 +8,13 @@ import * as missions from "./missions.js";
 import * as client from "./client.js";
 import * as personal from "./personal-client.js";
 import { personalView } from "./personal-ui.js";
+import { weeklyHTML, weeklyTopics, latestWeekly, topicNotes } from "./weekly-ui.js";
+const QUICK = [
+  "Video vượt trội 30 ngày qua về kỷ luật và thói quen",
+  "Chủ đề vượt qua thất bại, nghịch cảnh đang được xem nhiều",
+  "Video về tự tin và giá trị bản thân của kênh nhỏ đang lên",
+  "Chủ đề trở thành con người mình muốn trở thành",
+];
 const escape = (s) =>
   String(s ?? "").replace(
     /[&<>"']/g,
@@ -26,13 +33,14 @@ let state = { settings: client.defaults(), proposals: [], runs: [] },
   selection = new Set(),
   getUser,
   onImported,
+  updateIdea = async () => false,
   container,
   filter = "suggested",
   running = false,
   dirty = false,
   loadError = "",
   epoch = 0,
-  workspace = "research",
+  workspace = "weekly",
   groupFilter = "",
   continueJob = true,
   mission = emptyMission(),
@@ -42,6 +50,7 @@ let state = { settings: client.defaults(), proposals: [], runs: [] },
 export function initResearch(options) {
   getUser = options.getUser;
   onImported = options.onImported;
+  if (options.updateIdea) updateIdea = options.updateIdea;
 }
 export function resetResearch() {
   mission = emptyMission();
@@ -49,7 +58,7 @@ export function resetResearch() {
   missionError = "";
   sortOrder = "fit";
   epoch++;
-  workspace = "research";
+  workspace = "weekly";
   groupFilter = "";
   continueJob = false;
   state = { settings: client.defaults(), proposals: [], runs: [] };
@@ -100,16 +109,28 @@ function draw() {
     local = !getUser(),
     selected = [...selection];
   const tabs = `<nav class="research-tabs" aria-label="Không gian nghiên cứu">${[
-    ["research", "Nghiên cứu & Đề xuất"],
+    ["weekly", "Đề xuất tuần"],
+    ["research", "Tự nghiên cứu"],
     ["channels", "Kênh theo dõi"],
-    ["criteria", "Tiêu chuẩn nội dung"],
-    ["memory", "Bộ nhớ học hỏi"],
+    ["criteria", "Tiêu chuẩn & bộ lọc"],
   ]
     .map(
       ([v, l]) =>
         `<button data-workspace="${v}" class="${workspace === v ? "active" : ""}" ${workspace === v ? 'aria-current="page"' : ""}>${l}</button>`,
     )
     .join("")}</nav>`;
+  if (workspace === "weekly") {
+    container.innerHTML = `${tabs}${loadError ? `<p class="warning">${escape(loadError)}</p>` : ""}${weeklyHTML({
+      proposals: state.proposals,
+      jobs: state.personal?.jobs || [],
+      running,
+      canRun: !local && client.apiConfigured && !loadError,
+    })}`;
+    container.onchange = null;
+    container.oninput = null;
+    container.onclick = weeklyClick;
+    return;
+  }
   if (workspace !== "research") {
     container.innerHTML = `${tabs}<div id="personal-workspace"></div>`;
     container.onclick = (ev) => {
@@ -128,12 +149,12 @@ function draw() {
           workspace = v;
           draw();
         },
-        refreshChannels: () => runJob("refresh"),
+        refreshChannels: (ids) => runJob("refresh", null, ids),
       },
     );
     return;
   }
-  container.innerHTML = `${tabs}<section class="page-heading"><div><h1>Nghiên cứu YouTube</h1><p>Nguồn nghiên cứu và đề xuất, tách biệt với Kho ý tưởng.</p></div><button data-research="refresh">Tải lại dữ liệu</button></section>${local ? '<p class="warning">Chế độ cục bộ: có thể lưu cấu hình trên thiết bị. Đăng nhập Supabase và kết nối máy chủ để quét dữ liệu YouTube thật.</p>' : ""}${!client.apiConfigured ? '<p class="muted">Chưa cấu hình máy chủ nghiên cứu. Khóa API chỉ được đặt phía máy chủ.</p>' : ""}<p class="muted">Mỗi lượt đánh giá dùng tối đa 2.000 video thu thập gần nhất; tìm kiếm có thể bỏ sót video cũ hơn trong kho.</p><p id="research-status" role="status" class="${loadError ? "warning" : "muted"}">${escape(loadError || "")}</p><div class="research-grid"><section class="panel research-settings" tabindex="0" aria-label="Nguồn nghiên cứu"><h2>Tìm video bằng AI</h2><form id="research-settings"><div class="research-mission">${missionFields(mission, savedMissions, missionError)}</div><div class="research-sources"><h3>Nguồn nghiên cứu</h3><h3>Kênh theo dõi <small>(${state.personal?.channels?.filter((c) => c.enabled && !c.duplicate_of).length || 0} đang bật)</small></h3><p class="muted">Tìm trong dữ liệu đã thu thập. Dùng mục Kênh để nhập hàng loạt và cập nhật theo lô.</p><button type="button" data-workspace="channels">Quản lý 100+ kênh</button><h3 class="section-spacer">${mission.method === "description" ? "Từ khóa bổ sung (không bắt buộc)" : "Từ khóa"} <small>(${s.keywords.length}/5)</small></h3><div class="source-list">${s.keywords.map((k, i) => `<div><input aria-label="Từ khóa ${i + 1}" data-keyword="${i}" value="${escape(k)}" maxlength="120"><button type="button" data-remove-keyword="${i}" aria-label="Xóa từ khóa ${i + 1}">×</button></div>`).join("")}</div><label class="field">Từ khóa mới<input id="new-keyword" maxlength="120" placeholder="Ví dụ: thói quen buổi sáng"></label><button type="button" data-research="add-keyword">+ Thêm từ khóa</button><label class="field">Nguồn tìm kiếm<select name="mode">${[
+  container.innerHTML = `${tabs}<section class="page-heading"><div><h1>Nghiên cứu YouTube</h1><p>Tự nghiên cứu khi anh cần. Thứ tự nguồn từ rẻ đến đắt: YouTube API, tính bằng mã, lọc loại trừ, rồi AI chấm vài video đầu. vidIQ chưa nối.</p></div><button data-research="refresh">Tải lại dữ liệu</button></section>${local ? '<p class="warning">Chế độ cục bộ: có thể lưu cấu hình trên thiết bị. Đăng nhập Supabase và kết nối máy chủ để quét dữ liệu YouTube thật.</p>' : ""}${!client.apiConfigured ? '<p class="muted">Chưa cấu hình máy chủ nghiên cứu. Khóa API chỉ được đặt phía máy chủ.</p>' : ""}<p class="muted">Mỗi lượt đánh giá dùng tối đa 2.000 video thu thập gần nhất; tìm kiếm có thể bỏ sót video cũ hơn trong kho.</p><p id="research-status" role="status" class="${loadError ? "warning" : "muted"}">${escape(loadError || "")}</p><div class="research-grid"><section class="panel research-settings" tabindex="0" aria-label="Nguồn nghiên cứu"><h2>Anh muốn tìm nội dung gì?</h2><form id="research-settings">${mission.method === "description" ? `<div class="quick-ask"><div class="quick-chips">${QUICK.map((q) => `<button type="button" class="chip" data-quick="${escape(q)}">${escape(q)}</button>`).join("")}</div></div>` : ""}<div class="research-mission">${missionFields(mission, savedMissions, missionError)}</div><div class="research-sources"><h3>Nguồn nghiên cứu</h3><h3>Kênh theo dõi <small>(${state.personal?.channels?.filter((c) => c.enabled && !c.duplicate_of).length || 0} đang bật)</small></h3><p class="muted">Tìm trong dữ liệu đã thu thập. Dùng mục Kênh để nhập hàng loạt và cập nhật theo lô.</p><button type="button" data-workspace="channels">Quản lý kênh theo dõi</button><h3 class="section-spacer">${mission.method === "description" ? "Từ khóa bổ sung (không bắt buộc)" : "Từ khóa"} <small>(${s.keywords.length}/5)</small></h3><div class="source-list">${s.keywords.map((k, i) => `<div><input aria-label="Từ khóa ${i + 1}" data-keyword="${i}" value="${escape(k)}" maxlength="120"><button type="button" data-remove-keyword="${i}" aria-label="Xóa từ khóa ${i + 1}">×</button></div>`).join("")}</div><label class="field">Từ khóa mới<input id="new-keyword" maxlength="120" placeholder="Ví dụ: thói quen buổi sáng"></label><button type="button" data-research="add-keyword">+ Thêm từ khóa</button><label class="field">Nguồn tìm kiếm<select name="mode">${[
     ["channels", "Chỉ kênh đang theo dõi"],
     ["keywords", "Toàn YouTube"],
     ["combined", "Kênh theo dõi và toàn YouTube"],
@@ -144,7 +165,7 @@ function draw() {
     )
     .join(
       "",
-    )}</select></label><details class="search-advanced"><summary>Tùy chọn nâng cao</summary><label class="field">Tìm tiêu đề/mô tả trong kho dữ liệu<input id="research-query" maxlength="200" value="${escape(s.search_query || "")}" placeholder="Từ khóa tìm nhanh, không gọi YouTube ở chế độ kho"></label><div class="date-range"><label class="field">Đăng từ ngày (UTC)<input name="published_after" type="date" value="${escape(s.published_after)}" required></label><label class="field">Đến ngày (UTC)<input name="published_before" type="date" value="${escape(s.published_before)}" required></label></div><label class="field">Số đề xuất mỗi lần quét<input name="result_limit" type="number" min="1" max="50" value="${s.result_limit}" required></label></details></div><div class="research-buttons"><button type="submit">Lưu cấu hình</button><button type="button" class="primary" data-research="scan" ${running || local || !client.apiConfigured || !!loadError ? "disabled" : ""}>${running ? "Đang quét…" : "Quét ngay"}</button></div><p class="muted">Tối đa 10 lượt/24 giờ, cách nhau ít nhất 60 giây. Chỉ quét thủ công; lịch tự động chưa bật.</p></form></section><div class="research-results" tabindex="0" role="region" aria-label="Danh sách đề xuất"><section class="panel run-panel">${jobHTML()}<h2>Lần quét gần nhất</h2><p>${when(last?.started_at)}</p>${last ? `<strong>${escape({ running: "Đang chạy", succeeded: "Hoàn tất", failed: "Có lỗi" }[last.status])}</strong><p>${last.found_count} video tìm thấy · ${last.proposed_count} đề xuất · ${last.api_units} đơn vị API</p>${last.error_message ? `<p class="warning">${escape(last.error_code)}: ${escape(last.error_message)}</p>` : ""}${(last.warnings || []).map((w) => `<p class="muted">${escape(w)}</p>`).join("")}` : '<p class="muted">Kết quả quét được lưu theo tài khoản để xem trên các thiết bị.</p>'}${
+    )}</select></label><details class="search-advanced"><summary>Tùy chọn nâng cao</summary><label class="field">Tìm tiêu đề/mô tả trong kho dữ liệu<input id="research-query" maxlength="200" value="${escape(s.search_query || "")}" placeholder="Từ khóa tìm nhanh, không gọi YouTube ở chế độ kho"></label><div class="date-range"><label class="field">Đăng từ ngày (UTC)<input name="published_after" type="date" value="${escape(s.published_after)}" required></label><label class="field">Đến ngày (UTC)<input name="published_before" type="date" value="${escape(s.published_before)}" required></label></div><label class="field">Số đề xuất mỗi lần quét<input name="result_limit" type="number" min="1" max="50" value="${s.result_limit}" required></label></details></div><div class="research-buttons"><button type="submit">Lưu cấu hình</button><button type="button" class="primary" data-research="scan" ${running || local || !client.apiConfigured || !!loadError ? "disabled" : ""}>${running ? "Đang quét…" : "Quét ngay"}</button></div><p class="muted">Tối đa 10 lượt/24 giờ, cách nhau ít nhất 60 giây. Lượt tự động mỗi Chủ nhật nằm ở thẻ Đề xuất tuần.</p></form></section><div class="research-results" tabindex="0" role="region" aria-label="Danh sách đề xuất"><section class="panel run-panel">${jobHTML()}<h2>Lần quét gần nhất</h2><p>${when(last?.started_at)}</p>${last ? `<strong>${escape({ running: "Đang chạy", succeeded: "Hoàn tất", failed: "Có lỗi" }[last.status])}</strong><p>${last.found_count} video tìm thấy · ${last.proposed_count} đề xuất · ${last.api_units} đơn vị API</p>${last.error_message ? `<p class="warning">${escape(last.error_code)}: ${escape(last.error_message)}</p>` : ""}${(last.warnings || []).map((w) => `<p class="muted">${escape(w)}</p>`).join("")}` : '<p class="muted">Kết quả quét được lưu theo tài khoản để xem trên các thiết bị.</p>'}${
     state.runs.length > 1
       ? `<details><summary>Lịch sử ${state.runs.length - 1} lần trước</summary>${state.runs
           .slice(1)
@@ -293,20 +314,23 @@ function jobHTML() {
   );
   return `<div id="job-progress">${job ? `<h3>Tiến trình đang giữ ở máy chủ</h3><p>Lô ${job.cursor}/${job.tasks.length} · ${escape(job.status)} · ${when(job.updated_at)}</p><p class="muted">Tiếp tục dùng cấu hình và phiên bản tiêu chuẩn lúc bắt đầu lượt này.</p>${job.error_message ? `<p class="warning">${escape(job.error_message)}</p>` : ""}<button data-job-action="resume" data-job-id="${job.id}">Tiếp tục lô còn lại</button><button data-job-action="cancel" data-job-id="${job.id}">Hủy tiến trình</button>` : ""}</div>`;
 }
-async function runJob(kind, resumeId = null) {
+async function runJob(kind, resumeId = null, channelIds = null) {
   if (running) return;
   running = true;
   continueJob = true;
   const mounted = container,
     version = epoch;
-  workspace = "research";
+  workspace = kind === "weekly" ? "weekly" : "research";
   draw();
   message("Đang xử lý từng lô, tiến độ lưu trên máy chủ…");
   try {
     const job = await client.scanNow({
       kind,
+      channelIds,
       mission:
-        kind === "refresh" || resumeId ? undefined : validateMission(mission),
+        ["refresh", "weekly"].includes(kind) || resumeId
+          ? undefined
+          : validateMission(mission),
       query: state.settings.search_query || "",
       resumeId,
       shouldContinue: () =>
@@ -314,6 +338,10 @@ async function runJob(kind, resumeId = null) {
       onProgress: (job) => {
         if (!mounted.isConnected || version !== epoch) return;
         const el = container.querySelector("#job-progress");
+        if (!el)
+          message(
+            `Đã xử lý ${job.cursor}/${job.tasks.length} lô · ${job.api_units} đơn vị YouTube API`,
+          );
         if (el)
           el.innerHTML = `<p>Đã xử lý ${job.cursor}/${job.tasks.length} lô · ${job.api_units} đơn vị YouTube API</p><button data-job-action="pause">Tạm dừng sau lô này</button>`;
       },
@@ -324,7 +352,9 @@ async function runJob(kind, resumeId = null) {
       message(
         job.settings?.kind === "plan"
           ? "Đã tạo chiến lược. Bạn có thể chỉnh sửa trước khi Quét ngay."
-          : job.status === "completed"
+          : job.settings?.kind === "weekly" && job.status === "completed"
+            ? "Đã xong lượt tuần. Chủ đề mới ở bên dưới."
+            : job.status === "completed"
             ? "Đã hoàn tất đánh giá. Đề xuất chờ bạn duyệt."
             : "Đã dừng; bấm tiếp tục để xử lý phần còn lại.",
       );
@@ -436,6 +466,15 @@ function bind() {
       if (b.dataset.workspace) {
         workspace = b.dataset.workspace;
         draw();
+        return;
+      }
+      if (b.dataset.quick) {
+        const box = container.querySelector("#mission-description");
+        if (box) {
+          box.value = b.dataset.quick;
+          box.focus();
+          syncForm();
+        }
         return;
       }
       if (b.dataset.jobAction === "pause") {
@@ -608,4 +647,62 @@ function bind() {
       message(error.message, true);
     }
   };
+}
+
+async function weeklyClick(ev) {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  if (b.dataset.workspace) {
+    workspace = b.dataset.workspace;
+    draw();
+    return;
+  }
+  const action = b.dataset.weekly;
+  if (!action) return;
+  try {
+    if (action === "run") {
+      const active = state.personal?.jobs?.find(
+        (j) =>
+          j.settings?.kind === "weekly" &&
+          ["pending", "running", "paused"].includes(j.status),
+      );
+      await runJob("weekly", active?.id || null);
+      return;
+    }
+    const group = weeklyTopics(
+      state.proposals,
+      latestWeekly(state.proposals),
+    ).find((g) => `${g.topic.id}` === b.dataset.topicId);
+    if (!group) return;
+    const ids = group.videos.map((v) => v.youtube_id);
+    b.disabled = true;
+    if (action === "ignore") {
+      await client.setProposalStatus(getUser(), ids, "ignored");
+      await showResearch(container);
+      message("Đã bỏ qua chủ đề này.");
+      return;
+    }
+    // One idea per topic: the strongest video becomes the idea, the others stay as evidence.
+    const [lead, ...rest] = group.videos;
+    const [ideaId] = await client.acceptProposals(getUser(), [lead.youtube_id]);
+    if (rest.length)
+      await client.setProposalStatus(
+        getUser(),
+        rest.map((v) => v.youtube_id),
+        "archived",
+      );
+    const notes = topicNotes(group.topic, group.videos);
+    if (ideaId)
+      await updateIdea(ideaId, (old) =>
+        old && old.title === lead.data.title
+          ? { title: group.topic.title || old.title, notes }
+          : {},
+      );
+    await onImported();
+    await showResearch(container);
+    message(`Đã đưa "${group.topic.title}" vào Kho ý tưởng, kèm ${group.videos.length} video bằng chứng.`);
+  } catch (error) {
+    b.disabled = false;
+    message(error.message, true);
+  }
 }
