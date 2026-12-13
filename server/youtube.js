@@ -6,6 +6,21 @@ export function durationSeconds(iso = "") {
     ? Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0)
     : null;
 }
+// Postgres jsonb rejects NUL characters and half emoji (lone surrogates, e.g. when a
+// description is cut in the middle of an emoji). Clean every text before it is saved.
+export function cleanText(value, max = Infinity) {
+  let text = String(value ?? "")
+    .replace(/\u0000/g, "")
+    .replace(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+      "",
+    );
+  if (text.length > max) {
+    text = text.slice(0, max);
+    if (/[\uD800-\uDBFF]$/.test(text)) text = text.slice(0, -1);
+  }
+  return text;
+}
 export class YouTube {
   constructor(
     key,
@@ -84,7 +99,7 @@ export class YouTube {
         .map((i) => i.snippet?.topLevelComment?.snippet)
         .filter(Boolean)
         .map((c) => ({
-          text: String(c.textDisplay || "").slice(0, 300),
+          text: cleanText(c.textDisplay, 300),
           likes: Number(c.likeCount) || 0,
           replies: 0,
         }));
@@ -163,7 +178,7 @@ export class YouTube {
         if (c.contentDetails?.relatedPlaylists?.uploads)
           result.push({
             id: c.id,
-            title: c.snippet?.title || "",
+            title: cleanText(c.snippet?.title, 200),
             uploads: c.contentDetails.relatedPlaylists.uploads,
             subscribers: c.statistics?.hiddenSubscriberCount
               ? null
@@ -189,11 +204,11 @@ export class YouTube {
           stats[k] === undefined ? null : Number(stats[k]);
         result.push({
           youtube_id: v.id,
-          title: s.title,
-          description: s.description?.slice(0, 1500) || "",
+          title: cleanText(s.title, 300),
+          description: cleanText(s.description, 1500),
           channel_id: s.channelId,
           category_id: s.categoryId || null,
-          channel: s.channelTitle,
+          channel: cleanText(s.channelTitle, 200),
           published_at: s.publishedAt,
           url: `https://www.youtube.com/watch?v=${v.id}`,
           thumbnail: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,

@@ -394,3 +394,13 @@ test("the fast Claude model sorts titles into circles in one call per hundred ti
     [],
   );
 });
+
+test("titles and descriptions are cleaned so the database never rejects a batch (half emoji, NUL)", async () => {
+  const { cleanText } = await import("../server/youtube.js");
+  assert.equal(cleanText("ab😀cd", 3), "ab");
+  assert.equal(cleanText("x\u0000y\ud83d"), "xy");
+  assert.equal(cleanText("ok 😀"), "ok 😀");
+  assert.doesNotThrow(() =>
+    JSON.parse(JSON.stringify(cleanText("😀".repeat(800), 1500))),
+  );
+});
