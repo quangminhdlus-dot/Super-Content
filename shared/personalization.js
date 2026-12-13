@@ -14,6 +14,62 @@ export const WEIGHTS = {
   novelty: "Tính mới",
   potential: "Tiềm năng khai thác",
 };
+// Five Champion pillars and target share of the content mix (public, from the approved SPEC).
+export const PILLARS = [
+  { id: "vung_vang", name: "Vững vàng", target: 25 },
+  { id: "vuot_qua", name: "Vượt qua", target: 25 },
+  { id: "hanh_dong", name: "Hành động", target: 20 },
+  { id: "tro_thanh", name: "Trở thành", target: 20 },
+  { id: "tu_tin", name: "Tự tin", target: 10 },
+];
+// Noise that the code removes before any AI call (one term per line, editable in the app).
+export const DEFAULT_EXCLUDE = [
+  "# Dạy tiếng Anh",
+  "learn english",
+  "english speaking",
+  "spoken english",
+  "english lesson",
+  "ielts",
+  "toefl",
+  "# Hút may mắn, manifest",
+  "manifest",
+  "manifestation",
+  "law of attraction",
+  "lucky",
+  "good luck",
+  "# Affirmation, subliminal",
+  "affirmation",
+  "affirmations",
+  "subliminal",
+  "# Tôn giáo",
+  "prayer",
+  "bible",
+  "jesus",
+  "allah",
+  "quran",
+  "bhagwan",
+  "krishna",
+  "mahadev",
+  "hanuman",
+  "भगवान",
+  "# Thao túng",
+  "dark psychology",
+  "manipulation",
+  "manipulate",
+  "seduce",
+  "# Làm giàu nhanh",
+  "get rich quick",
+  "passive income",
+  "make money online",
+].join("\n");
+// Suggested English search words for the form when no criteria were saved yet.
+export const STARTER_TOPICS = [
+  "inner strength, mental toughness, resilience, discipline",
+  "overcome adversity, failure, hard times, never give up",
+  "take action, habits, motivation, procrastination",
+  "become who you want to be, identity, purpose, growth",
+  "self confidence, self belief, self worth",
+].join("\n");
 export const defaultCriteria = () => ({
   positioning: "",
   audience: "",
@@ -21,6 +77,8 @@ export const defaultCriteria = () => ({
   worthwhile: "",
   avoid: "",
   examples: "",
+  exclude: DEFAULT_EXCLUDE,
+  pillars: Object.fromEntries(PILLARS.map((p) => [p.id, p.target])),
   weights: {
     growth: 20,
     engagement: 10,
@@ -45,6 +103,17 @@ export function validateCriteria(input) {
   }
   if (!Object.values(result.weights).some((v) => v > 0))
     throw new Error("Ít nhất một trọng số phải lớn hơn 0.");
+  const exclude = input.exclude ?? DEFAULT_EXCLUDE;
+  if (typeof exclude !== "string" || exclude.length > 6000)
+    throw new Error("Danh sách loại trừ tối đa 6.000 ký tự.");
+  result.exclude = exclude;
+  result.pillars = {};
+  for (const p of PILLARS) {
+    const v = Number(input.pillars?.[p.id] ?? p.target);
+    if (!Number.isFinite(v) || v < 0 || v > 100)
+      throw new Error("Tỷ lệ trụ cột từ 0 đến 100.");
+    result.pillars[p.id] = v;
+  }
   return result;
 }
 export function channelKey(channel) {
@@ -244,4 +313,27 @@ export function applyAI(personal, ai, weights) {
     angle: ai.angle.slice(0, 2000),
     angle_source: "ai",
   };
+}
+
+// Terms from the exclusion list; lines starting with # are headings.
+export function exclusionTerms(text = DEFAULT_EXCLUDE) {
+  return [
+    ...new Set(
+      String(text ?? "")
+        .split(/\r?\n|,/)
+        .map((t) => normalizeText(t).trim())
+        .filter((t) => t && !t.startsWith("#") && t.length <= 80),
+    ),
+  ];
+}
+// Returns the first excluded term found in the title, description or tags, or null.
+export function excludedBy(video, terms) {
+  const hay = ` ${normalizeText(
+    `${video.title || ""} ${video.description || ""} ${(video.tags || []).join(" ")}`,
+  ).replace(/[^\p{L}\p{N}]+/gu, " ")} `;
+  for (const term of terms) {
+    const t = term.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    if (t && hay.includes(` ${t} `)) return term;
+  }
+  return null;
 }

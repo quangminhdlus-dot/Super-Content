@@ -631,3 +631,311 @@ html[data-theme="dark"] .sidebar .nav-item.active {
     box-shadow: none;
   }
 }
+
+/* Đề xuất tuần */
+.weekly-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  margin: 0 0 16px;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.weekly-strip > div:first-child {
+  display: grid;
+  gap: 2px;
+}
+.weekly-strip > div:first-child span,
+.weekly-cost {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.weekly-cost {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  flex: 1;
+}
+.weekly-cost span:last-child {
+  color: var(--ok);
+  font-weight: 600;
+}
+.weekly-strip > button {
+  margin-left: auto;
+}
+.weekly-stale {
+  margin: 0 0 16px;
+}
+.topic-list {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+}
+.topic-card {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.topic-head {
+  display: grid;
+  gap: 8px;
+}
+.topic-head h3 {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: 1.2rem;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.topic-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.topic-tags .tag,
+.origin-tag {
+  font-size: 0.7rem;
+  padding: 2px 9px;
+}
+.pillar-tag {
+  background: var(--accent-soft);
+  color: var(--accent-readable);
+  border-color: transparent;
+}
+.topic-why {
+  margin: 0;
+  color: var(--muted);
+}
+.evidence {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 0 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.evidence a {
+  color: var(--ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.evidence small {
+  display: block;
+  color: var(--dim);
+  font-size: 0.75rem;
+}
+.evidence .ratio {
+  color: var(--accent-readable);
+}
+.topic-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* Tự nghiên cứu: chọn nhanh */
+.quick-ask {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.quick-chips .chip {
+  padding: 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-align: left;
+  line-height: 1.35;
+}
+.quick-chips .chip:hover {
+  border-color: var(--accent);
+  color: var(--accent-readable);
+}
+.dictate-button {
+  justify-self: start;
+}
+
+/* Kho ý tưởng: nguồn */
+.origin-filter {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+}
+.origin-filter button {
+  border: 0;
+  background: none;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  min-height: 0;
+}
+.origin-filter button b {
+  font-weight: 600;
+  color: var(--dim);
+  margin-left: 2px;
+}
+.origin-filter button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+.origin-tag {
+  background: var(--accent-soft);
+  color: var(--accent-readable);
+  border-color: transparent;
+}
+
+/* Kênh theo dõi: danh sách trước */
+.channel-summary {
+  margin: 4px 0 0;
+}
+.warn-text {
+  color: var(--warn);
+}
+.add-channels {
+  margin: 14px 0;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+.add-channels-body {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+.add-channels-body .field {
+  margin: 0;
+}
+@media (max-width: 800px) {
+  .add-channels-body {
+    grid-template-columns: 1fr;
+  }
+}
+.channel-list .channel-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto minmax(90px, 150px) auto auto;
+  gap: 10px 14px;
+  align-items: center;
+  padding: 12px 14px;
+  margin: 0 0 8px;
+  border-radius: 10px;
+}
+.channel-list .channel-row > div {
+  min-width: 0;
+}
+.channel-list .channel-row .field {
+  max-width: none;
+  margin: 0;
+}
+.channel-name a {
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+.channel-status {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.status-ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.status-wait {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.status-bad {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.status-off,
+.status-dup {
+  background: var(--raised);
+  color: var(--dim);
+}
+.field-hint {
+  display: block;
+  color: var(--dim);
+  font-weight: 400;
+  font-size: 0.75rem;
+}
+.memory-panel {
+  margin-top: 16px;
+}
+@media (max-width: 800px) {
+  .weekly-strip > button {
+    margin-left: 0;
+    width: 100%;
+  }
+  .channel-list .channel-row {
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "chk name name"
+      "status status retry"
+      "group group group"
+      "save save remove";
+    align-items: center;
+  }
+  .channel-list .channel-row > .channel-enable {
+    grid-area: chk;
+    align-self: start;
+  }
+  .channel-list .channel-row > .channel-name {
+    grid-area: name;
+    order: 0;
+    min-width: 0;
+  }
+  .channel-list .channel-row > .channel-status {
+    grid-area: status;
+    justify-self: start;
+  }
+  .channel-list .channel-row > [data-retry-channel] {
+    grid-area: retry;
+  }
+  .channel-list .channel-row > span:empty {
+    display: none;
+  }
+  .channel-list .channel-row > .channel-group {
+    grid-area: group;
+  }
+  .channel-list .channel-row > [data-save-channel] {
+    grid-area: save;
+  }
+  .channel-list .channel-row > [data-remove-personal-channel] {
+    grid-area: remove;
+  }
+  .list-toolbar {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 800px) {
+  .topic-tags .tag,
+  .video-row .origin-tag {
+    display: inline-flex;
+  }
+}

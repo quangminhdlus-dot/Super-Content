@@ -39,6 +39,7 @@ async function open(page, count) {
     db.close();
   }, count);
   await page.locator(".research-shortcut").click();
+  await page.getByRole("button", { name: "Tự nghiên cứu", exact: true }).click();
   await expect(page.locator(".proposal-card")).toHaveCount(count);
 }
 
@@ -101,7 +102,7 @@ for (const count of [30, 100]) {
           path: "test-results/research-scroll-desktop.png",
         });
       await page
-        .getByRole("button", { name: "Tiêu chuẩn nội dung", exact: true })
+        .getByRole("button", { name: "Tiêu chuẩn & bộ lọc", exact: true })
         .click();
       await expect(page.locator("#criteria-form")).toBeVisible();
       expect(

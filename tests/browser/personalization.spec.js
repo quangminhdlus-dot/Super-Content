@@ -18,10 +18,10 @@ test("500 channel rows remain searchable and the limit does not discard saved ch
         (_, i) => `https://youtube.com/@scale${i}`,
       ).join("\n"),
     );
-  await tab(page, "Nhập danh sách kênh");
+  await tab(page, "Thêm kênh");
   await expect(page.locator(".channel-row")).toHaveCount(500);
   await page.locator("#bulk-channels").fill("https://youtube.com/@overflow");
-  await tab(page, "Nhập danh sách kênh");
+  await tab(page, "Thêm kênh");
   await expect(page.locator("#personal-status")).toContainText(
     "Tối đa 500 kênh",
   );
@@ -55,14 +55,14 @@ test("100 channels, criteria history and confirmed memory can be managed on desk
     ).join("\n") + "\nhttps://www.youtube.com/@TESTCHANNEL1/videos";
   await page.locator("#bulk-channels").fill(urls);
   await page.locator("#bulk-group").fill("Khoa học");
-  await tab(page, "Nhập danh sách kênh");
+  await tab(page, "Thêm kênh");
   await expect(page.locator(".channel-row")).toHaveCount(100);
   await expect(page.locator("#personal-status")).toContainText("1 kênh trùng");
   await page.locator("#channel-search").fill("testchannel99");
   await expect(page.locator(".channel-row")).toHaveCount(1);
   await page.locator("[data-channel-toggle]").uncheck();
   await expect(page.locator("[data-channel-toggle]").last()).not.toBeChecked();
-  await tab(page, "Tiêu chuẩn nội dung");
+  await tab(page, "Tiêu chuẩn & bộ lọc");
   await page.locator("[name=topics]").fill("Khoa học và dinh dưỡng");
   await page
     .locator("[name=avoid]")
@@ -76,7 +76,7 @@ test("100 channels, criteria history and confirmed memory can be managed on desk
   await expect(page.locator(".history-item")).toHaveCount(2);
   await page.reload();
   await page.locator(".research-shortcut").click();
-  await tab(page, "Tiêu chuẩn nội dung");
+  await tab(page, "Tiêu chuẩn & bộ lọc");
   await expect(page.locator("[name=topics]")).toHaveValue("Lịch sử và văn hóa");
   // Seed a previously collected recommendation, never a production app fixture.
   await page.evaluate(async () => {
@@ -131,7 +131,7 @@ test("100 channels, criteria history and confirmed memory can be managed on desk
     await new Promise((r) => (tx.oncomplete = r));
     db.close();
   });
-  await tab(page, "Nghiên cứu & Đề xuất");
+  await tab(page, "Tự nghiên cứu");
   await page
     .getByRole("button", { name: "Tải lại dữ liệu", exact: true })
     .click();
@@ -143,7 +143,7 @@ test("100 channels, criteria history and confirmed memory can be managed on desk
   await expect(page.locator("#research-status")).toContainText(
     "Đã lưu lựa chọn",
   );
-  await tab(page, "Bộ nhớ học hỏi");
+  await tab(page, "Tiêu chuẩn & bộ lọc");
   await expect(page.locator(".memory-item")).toHaveCount(0);
   await page
     .getByRole("button", {

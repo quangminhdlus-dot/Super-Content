@@ -161,6 +161,7 @@ test("authenticated mission UI previews/edits strategy, saves/reruns task, shows
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
   await expect(page.locator("dialog")).not.toBeVisible();
   await page.locator(".research-shortcut").click();
+  await page.getByRole("button", { name: "Tự nghiên cứu", exact: true }).click();
   await page
     .locator("#mission-description")
     .fill(

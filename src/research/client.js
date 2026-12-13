@@ -136,12 +136,18 @@ export async function scanNow({
   query = "",
   resumeId = null,
   mission = undefined,
+  channelIds = null,
   onProgress = () => {},
   shouldContinue = () => true,
 } = {}) {
   let job = resumeId
     ? { id: resumeId, status: "pending" }
-    : await jobRequest("/api/research/jobs", { kind, query, mission });
+    : await jobRequest("/api/research/jobs", {
+        kind,
+        query,
+        mission,
+        ...(channelIds?.length ? { channel_ids: channelIds } : {}),
+      });
   if (!resumeId && mission && !job.settings?.mission)
     throw new Error(
       "Máy chủ chưa nhận nhiệm vụ AI. Cập nhật backend và migration 004, hoặc hoàn tất/hủy tiến trình cũ trước khi thử lại.",
@@ -182,10 +188,11 @@ export async function acceptProposals(user, ids) {
           ? current
           : { video, dirty: false, token: crypto.randomUUID() },
       );
-    return;
+    return accepted.map((v) => v.id);
   }
   // Demo acceptance is idempotent in a per-video IndexedDB transaction; existing content is never replaced.
-  const data = await local("demo");
+  const data = await local("demo"),
+    created = [];
   for (const id of [...new Set(ids)]) {
     const proposal = data.proposals.find((p) => p.youtube_id === id);
     if (!proposal) throw new Error("Không tìm thấy đề xuất.");
@@ -196,6 +203,7 @@ export async function acceptProposals(user, ids) {
           /(?:v=|youtu.be\/|shorts\/|embed\/)([\w-]{11})/,
         )?.[1] === id,
     );
+    created.push(existing?.video?.id || `youtube-${id}`);
     if (!existing) {
       const video = {
         ...createVideo(proposal.data.title),
@@ -218,6 +226,7 @@ export async function acceptProposals(user, ids) {
       ids.includes(p.youtube_id) ? { ...p, status: "accepted" } : p,
     ),
   }));
+  return created;
 }
 export async function provenance(user, video) {
   if (video.research) return [video.research];

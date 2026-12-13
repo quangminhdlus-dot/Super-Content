@@ -1,5 +1,25 @@
 import * as store from "./personal-client.js";
-import { FIELDS, WEIGHTS } from "../../shared/personalization.js";
+import {
+  FIELDS,
+  WEIGHTS,
+  PILLARS,
+  STARTER_TOPICS,
+  DEFAULT_EXCLUDE,
+} from "../../shared/personalization.js";
+const HINTS = {
+  positioning: "Dán câu định vị Champion (tài liệu 07).",
+  worthwhile: "Ba câu lọc của Champion: video đạt, cần đóng gói lại, hay loại.",
+  topics: "Từ khóa tiếng Anh, mỗi dòng một nhóm. Máy so với tiêu đề video nước ngoài.",
+};
+// Channel status shown in the list: resolved, waiting, not found, duplicate or paused.
+function channelStatus(c) {
+  if (c.duplicate_of) return ["dup", "Trùng, đã tắt"];
+  if (!c.youtube_channel_id)
+    return c.last_checked_at
+      ? ["bad", "Không tìm thấy kênh"]
+      : ["wait", "Chưa nhận diện"];
+  return c.enabled ? ["ok", "Đang theo dõi"] : ["off", "Đã tắt"];
+}
 const e = (s) =>
   String(s ?? "").replace(
     /[&<>"']/g,
@@ -36,7 +56,7 @@ export async function personalView(
   const current = () =>
     data.versions.slice().sort((a, b) => b.revision - a.revision)[0] || {
       revision: 0,
-      content: store.defaultCriteria(),
+      content: { ...store.defaultCriteria(), topics: STARTER_TOPICS },
     };
   async function reload() {
     data = await store.loadPersonal(user);
@@ -44,7 +64,7 @@ export async function personalView(
   }
   function draw() {
     if (!target.isConnected) return;
-    target.innerHTML = `<p class="muted">${user ? "Dữ liệu riêng theo tài khoản." : "Trải nghiệm cục bộ · Chưa đồng bộ giữa các thiết bị."}</p><p id="personal-status" role="status">${e(notice)}</p>${tab === "channels" ? channelsHTML() : tab === "criteria" ? criteriaHTML() : memoryHTML()}`;
+    target.innerHTML = `<p class="muted">${user ? "Dữ liệu riêng theo tài khoản." : "Trải nghiệm cục bộ · Chưa đồng bộ giữa các thiết bị."}</p><p id="personal-status" role="status">${e(notice)}</p>${tab === "channels" ? channelsHTML() : tab === "criteria" ? criteriaHTML() + memoryHTML() : memoryHTML()}`;
     target.onclick = handle;
     target.oninput = (ev) => {
       if (ev.target.id === "channel-search") {
@@ -68,6 +88,10 @@ export async function personalView(
         for (const k of Object.keys(FIELDS)) content[k] = f.elements[k].value;
         for (const k of Object.keys(WEIGHTS))
           content.weights[k] = Number(f.elements[k].value);
+        content.exclude = f.elements.exclude.value;
+        content.pillars = Object.fromEntries(
+          PILLARS.map((p) => [p.id, Number(f.elements[`pillar_${p.id}`].value)]),
+        );
         try {
           await store.saveCriteria(user, content, current().revision);
           notice =
@@ -85,9 +109,12 @@ export async function personalView(
   }
   function channelsHTML() {
     const groups = [
-      ...new Set(data.channels.map((c) => c.topic_group).filter(Boolean)),
-    ];
-    return `<section class="panel personal-panel"><div class="personal-heading"><h2>Kênh theo dõi <span class="heading-count">${data.channels.length}/500</span></h2><button data-personal="refresh" ${!user ? "disabled" : ""}>Cập nhật kênh theo lô</button></div><p class="muted">Nhập ít nhất 100 kênh trong một lần; tối đa 500 kênh. Mã/tên kênh dạng @ được phân giải khi máy chủ gọi YouTube. Chỉ đọc các trang mới nhất, giữ tiến độ nếu gián đoạn.</p><label class="field">Dán đường dẫn kênh, mỗi dòng một URL<textarea id="bulk-channels" rows="5" placeholder="https://www.youtube.com/@tenkenh"></textarea></label><label class="field">Nhóm chủ đề cho lần nhập này<input id="bulk-group" maxlength="100" placeholder="Ví dụ: Sức khỏe"></label><button class="primary" data-personal="import">Nhập danh sách kênh</button><div class="channel-filters"><label class="field">Tìm kênh<input id="channel-search" type="search" value="${e(search)}"></label><label class="field">Nhóm<select id="channel-group-filter"><option value="">Tất cả nhóm</option>${groups.map((g) => `<option ${g === group ? "selected" : ""}>${e(g)}</option>`).join("")}</select></label></div><div id="channel-rows"></div></section>`;
+        ...new Set(data.channels.map((c) => c.topic_group).filter(Boolean)),
+      ],
+      states = data.channels.map((c) => channelStatus(c)[0]),
+      followed = states.filter((x) => x === "ok").length,
+      waiting = states.filter((x) => x === "wait" || x === "bad").length;
+    return `<section class="panel personal-panel channels-panel"><div class="personal-heading"><div><h2>Kênh theo dõi <span class="heading-count">${data.channels.length}/500</span></h2><p class="muted channel-summary">${followed} kênh đang theo dõi${waiting ? ` · <b class="warn-text">${waiting} kênh chưa nhận diện</b>` : ""}. Mỗi Chủ nhật lượt tuần đọc video mới của các kênh đang theo dõi.</p></div><button data-personal="refresh" ${!user ? "disabled" : ""}>Cập nhật tất cả kênh</button></div><div class="add-channels"><div class="add-channels-body"><label class="field">Dán đường dẫn kênh, mỗi dòng một kênh<textarea id="bulk-channels" rows="2" placeholder="https://www.youtube.com/@tenkenh"></textarea></label><label class="field">Nhóm (không bắt buộc)<input id="bulk-group" maxlength="100" placeholder="Ví dụ: Kênh lớn"></label><button class="primary" data-personal="import">Thêm kênh</button></div></div><div class="channel-filters"><label class="field">Tìm kênh<input id="channel-search" type="search" value="${e(search)}"></label><label class="field">Nhóm<select id="channel-group-filter"><option value="">Tất cả nhóm</option>${groups.map((g) => `<option ${g === group ? "selected" : ""}>${e(g)}</option>`).join("")}</select></label></div><div id="channel-rows" class="channel-list"></div></section>`;
   }
   function renderChannelRows() {
     target.querySelector("#channel-rows").innerHTML =
@@ -99,10 +126,15 @@ export async function personalView(
               .toLocaleLowerCase("vi")
               .includes(search.toLocaleLowerCase("vi")),
         )
-        .map(
-          (c) =>
-            `<article class="channel-row"><label class="channel-enable"><input type="checkbox" data-channel-toggle="${c.id}" ${c.enabled ? "checked" : ""} ${c.duplicate_of ? "disabled" : ""}> Theo dõi</label><div><strong>${e(c.title || c.url)}</strong><small>${e(c.youtube_channel_id || "Chờ phân giải mã kênh")} ${c.duplicate_of ? "· Kênh trùng đã được tắt" : ""}</small><a href="${e(c.url)}" target="_blank" rel="noopener noreferrer">${e(c.url)}</a><small>Cập nhật dữ liệu: ${when(c.last_checked_at)} · Sửa cấu hình: ${when(c.updated_at)}</small></div><label class="field">Nhóm<input data-channel-group="${c.id}" maxlength="100" value="${e(c.topic_group)}"></label><button data-save-channel="${c.id}">Lưu nhóm</button><button class="danger" data-remove-personal-channel="${c.id}">Xóa kênh</button></article>`,
+        .sort(
+          (a, b) =>
+            ["bad", "wait", "ok", "off", "dup"].indexOf(channelStatus(a)[0]) -
+            ["bad", "wait", "ok", "off", "dup"].indexOf(channelStatus(b)[0]),
         )
+        .map((c) => {
+          const [state, label] = channelStatus(c);
+          return `<article class="channel-row"><label class="channel-enable"><input type="checkbox" data-channel-toggle="${c.id}" ${c.enabled ? "checked" : ""} ${c.duplicate_of ? "disabled" : ""} aria-label="Theo dõi ${e(c.title || c.url)}"></label><div class="channel-name"><a href="${e(c.url)}" target="_blank" rel="noopener noreferrer"><strong>${e(c.title || c.url.replace(/^https:\/\/(www\.)?youtube\.com\//, ""))}</strong></a><small>${state === "bad" ? "YouTube không trả về kênh này. Kiểm tra lại đường dẫn @tên kênh." : state === "wait" ? "Chưa đọc lần nào. Bấm Thử lại để nhận diện." : `Đọc lần cuối: ${when(c.last_checked_at)}`}</small></div><span class="channel-status status-${state}">${label}</span>${state === "bad" || state === "wait" ? `<button data-retry-channel="${c.id}" ${!user ? "disabled" : ""}>Thử lại</button>` : "<span></span>"}<label class="field channel-group"><span class="sr-only">Nhóm</span><input data-channel-group="${c.id}" maxlength="100" value="${e(c.topic_group)}" placeholder="Nhóm" aria-label="Nhóm của ${e(c.title || c.url)}"></label><button data-save-channel="${c.id}">Lưu nhóm</button><button class="danger" data-remove-personal-channel="${c.id}">Xóa kênh</button></article>`;
+        })
         .join("") || '<p class="muted">Không có kênh phù hợp.</p>';
     target.querySelectorAll("[data-channel-toggle]").forEach(
       (input) =>
@@ -123,16 +155,21 @@ export async function personalView(
   }
   function criteriaHTML() {
     const c = current();
-    return `<section class="panel personal-panel"><h2>Tiêu chuẩn nội dung</h2><p class="muted">Phiên bản hiện tại: ${c.revision || "Chưa lưu"}. Bộ đánh giá và AI dùng trực tiếp các tiêu chuẩn này. Không có cơ chế tự sửa tiêu chuẩn hoặc trọng số.</p><form id="criteria-form">${Object.entries(
+    return `<section class="panel personal-panel"><h2>Tiêu chuẩn và bộ lọc</h2><p class="muted">Phiên bản hiện tại: ${c.revision || "Chưa lưu (đang hiện bản điền sẵn)"}. Lượt tuần và Tự nghiên cứu đều dùng bộ này. Không có cơ chế tự sửa tiêu chuẩn hoặc trọng số.</p><form id="criteria-form">${Object.entries(
       FIELDS,
     )
       .map(
         ([k, label]) =>
-          `<label class="field">${label}<textarea name="${k}" rows="4" maxlength="12000">${e(c.content[k])}</textarea></label>`,
+          `<label class="field">${label}${HINTS[k] ? `<small class="field-hint">${HINTS[k]}</small>` : ""}<textarea name="${k}" rows="${k === "examples" || k === "audience" ? 3 : 4}" maxlength="12000">${e(c.content[k])}</textarea></label>`,
       )
       .join(
         "",
-      )}<h3>Trọng số (0–100, được chuẩn hóa khi chấm điểm)</h3><div class="weight-grid">${Object.entries(
+      )}<h3 class="section-spacer">Năm trụ cột và tỷ lệ mục tiêu (%)</h3><div class="weight-grid pillar-grid">${PILLARS.map(
+      (p) =>
+        `<label class="field">${p.name}<input name="pillar_${p.id}" type="number" min="0" max="100" value="${e(c.content.pillars?.[p.id] ?? p.target)}" required></label>`,
+    ).join(
+      "",
+    )}</div><h3 class="section-spacer">Danh sách loại trừ</h3><p class="muted">Máy lọc bằng mã trước khi gọi AI, không tốn token: video có tiêu đề, mô tả hay thẻ chứa một cụm dưới đây sẽ bị loại. Mỗi dòng một cụm; dòng bắt đầu bằng # là tên nhóm.</p><label class="field"><span class="sr-only">Danh sách loại trừ</span><textarea name="exclude" rows="8" maxlength="6000">${e(c.content.exclude ?? DEFAULT_EXCLUDE)}</textarea></label><details class="section-spacer"><summary>Trọng số chấm điểm (nâng cao)</summary><p class="muted">Từ 0 đến 100, được chuẩn hóa khi chấm.</p><div class="weight-grid">${Object.entries(
       WEIGHTS,
     )
       .map(
@@ -141,7 +178,7 @@ export async function personalView(
       )
       .join(
         "",
-      )}</div><button class="primary" type="submit">Lưu tiêu chuẩn mới</button></form><h3 class="section-spacer">Lịch sử thay đổi</h3>${
+      )}</div></details><button class="primary" type="submit">Lưu tiêu chuẩn mới</button></form><h3 class="section-spacer">Lịch sử thay đổi</h3>${
       data.versions
         .map(
           (v) =>
@@ -159,7 +196,7 @@ export async function personalView(
     }</section>`;
   }
   function memoryHTML() {
-    return `<section class="panel personal-panel"><h2>Bộ nhớ học hỏi</h2><p class="muted">Chỉ những ghi nhớ đã xác nhận được dùng cho lần đánh giá tiếp theo. Không huấn luyện lại mô hình, không tự thay đổi tiêu chuẩn. Xóa ghi nhớ dừng việc truy xuất nó; lịch sử quyết định/đánh giá vẫn được giữ.</p><h3>Ghi nhớ đã lưu</h3>${data.memories.map((m) => `<article class="memory-item"><strong>${e(m.video_title || "Ghi nhớ cá nhân")}</strong><label class="field">Nội dung ghi nhớ<textarea data-memory-text="${m.id}" rows="3" maxlength="2000">${e(m.text)}</textarea></label><label class="field">Xu hướng<select data-memory-preference="${m.id}"><option value="positive" ${m.preference === "positive" ? "selected" : ""}>Ưu tiên</option><option value="negative" ${m.preference === "negative" ? "selected" : ""}>Thường loại</option></select></label><label><input type="checkbox" data-memory-confirmed="${m.id}" ${m.confirmed ? "checked" : ""}> Tôi xác nhận dùng ghi nhớ này</label><div class="research-buttons"><button data-save-memory="${m.id}">Lưu ghi nhớ</button><button class="danger" data-delete-memory="${m.id}">Xóa ghi nhớ</button></div></article>`).join("") || '<p class="muted">Chưa có ghi nhớ được xác nhận.</p>'}<h3 class="section-spacer">Lịch sử lựa chọn</h3>${
+    return `<section class="panel personal-panel memory-panel"><h2>Bộ nhớ học hỏi</h2><p class="muted">Chỉ những ghi nhớ đã xác nhận được dùng cho lần đánh giá tiếp theo. Không huấn luyện lại mô hình, không tự thay đổi tiêu chuẩn. Xóa ghi nhớ dừng việc truy xuất nó; lịch sử quyết định/đánh giá vẫn được giữ.</p><h3>Ghi nhớ đã lưu</h3>${data.memories.map((m) => `<article class="memory-item"><strong>${e(m.video_title || "Ghi nhớ cá nhân")}</strong><label class="field">Nội dung ghi nhớ<textarea data-memory-text="${m.id}" rows="3" maxlength="2000">${e(m.text)}</textarea></label><label class="field">Xu hướng<select data-memory-preference="${m.id}"><option value="positive" ${m.preference === "positive" ? "selected" : ""}>Ưu tiên</option><option value="negative" ${m.preference === "negative" ? "selected" : ""}>Thường loại</option></select></label><label><input type="checkbox" data-memory-confirmed="${m.id}" ${m.confirmed ? "checked" : ""}> Tôi xác nhận dùng ghi nhớ này</label><div class="research-buttons"><button data-save-memory="${m.id}">Lưu ghi nhớ</button><button class="danger" data-delete-memory="${m.id}">Xóa ghi nhớ</button></div></article>`).join("") || '<p class="muted">Chưa có ghi nhớ được xác nhận.</p>'}<h3 class="section-spacer">Lịch sử lựa chọn</h3>${
       data.feedback
         .map(
           (f) =>
@@ -229,6 +266,8 @@ export async function personalView(
         await reload();
       }
       if (b.dataset.personal === "refresh") await refreshChannels();
+      if (b.dataset.retryChannel)
+        await refreshChannels([b.dataset.retryChannel]);
       if (b.dataset.saveChannel) {
         const c = data.channels.find((c) => c.id === b.dataset.saveChannel);
         await store.saveChannels(user, [

@@ -7,11 +7,13 @@ import { startResearchJob, stepResearchJob } from "./jobs.js";
 import { ResearchError } from "./validation.js";
 import { createVoiceService, createVoiceLimiter } from "./voice.js";
 import { MAX_AUDIO_BYTES } from "../shared/voice.js";
+import { secretMatches, weeklyTick } from "./weekly.js";
 export function createResearchServer({
   authenticate,
   scan,
   jobs,
   voice,
+  weekly = null,
   allowedOrigins = [],
   version = process.env.RENDER_GIT_COMMIT || null,
 }) {
@@ -51,6 +53,42 @@ export function createResearchServer({
         version,
         voice: { configured: voice?.configured === true },
       });
+    if (req.url === "/api/research/weekly" && req.method === "POST") {
+      // Called by the Sunday scheduler, never by the browser: a server-side secret, no user token.
+      if (!weekly?.secret)
+        return reply(503, {
+          code: "WEEKLY_CONFIG",
+          error: "Chưa đặt CRON_SECRET trên máy chủ.",
+        });
+      if (!secretMatches(req.headers["x-cron-secret"], weekly.secret))
+        return reply(401, { code: "WEEKLY_AUTH", error: "Sai khóa lịch chạy." });
+      try {
+        let bytes = 0;
+        const chunks = [];
+        for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+          bytes += chunk.length;
+          if (bytes > 1024) {
+            req.resume();
+            throw new ResearchError("BODY_LIMIT", "Yêu cầu quá lớn.", 413);
+          }
+          chunks.push(chunk);
+        }
+        let input = {};
+        try {
+          input = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+        } catch {
+          throw new ResearchError("BODY_JSON", "Dữ liệu yêu cầu không hợp lệ.");
+        }
+        return reply(200, await weekly.run({ force: input?.force === true }));
+      } catch (error) {
+        const safe =
+          error instanceof ResearchError
+            ? error
+            : new ResearchError("WEEKLY_FAILED", "Lượt tuần chưa hoàn tất.", 503);
+        console.warn(JSON.stringify({ event: "weekly_failed", code: safe.code }));
+        return reply(safe.status, { code: safe.code, error: safe.message });
+      }
+    }
     const voiceOperation =
       req.url === "/api/voice/transcribe"
         ? "transcribe"
@@ -235,6 +273,7 @@ if (
     OPENAI_API_KEY,
     OPENAI_MODEL,
     RESEARCH_ALLOWED_ORIGINS,
+    CRON_SECRET,
     PORT,
   } = process.env;
   if (
@@ -262,8 +301,69 @@ if (
       editModel: process.env.OPENAI_VOICE_EDIT_MODEL,
       youtubeKey: YOUTUBE_API_KEY,
     });
+    const config = {
+      youtubeKey: YOUTUBE_API_KEY,
+      openaiKey: OPENAI_API_KEY,
+      openaiModel: OPENAI_MODEL,
+    };
+    const weekly = {
+      secret: CRON_SECRET,
+      run: async ({ force }) => {
+        const owners = await admin
+          .from("content_research_channels")
+          .select("user_id")
+          .eq("enabled", true)
+          .limit(5000);
+        if (owners.error)
+          throw new ResearchError("WEEKLY_USERS", "Chưa đọc được danh sách kênh.", 503);
+        return weeklyTick({
+          users: [...new Set(owners.data.map((r) => r.user_id))],
+          force,
+          deadline: Date.now() + 60000,
+          jobsOf: async (userId) => {
+            const { data, error } = await admin
+              .from("content_research_jobs")
+              .select("id,run_id,status,settings,cursor,tasks,api_units,created_at,updated_at")
+              .eq("user_id", userId)
+              .order("created_at", { ascending: false })
+              .limit(20);
+            if (error)
+              throw new ResearchError("WEEKLY_JOBS", "Chưa đọc được tiến trình.", 503);
+            return data;
+          },
+          cancelJob: async (userId, id, runId) => {
+            const at = new Date().toISOString();
+            if (runId)
+              await admin
+                .from("content_research_runs")
+                .update({ status: "failed", completed_at: at, error_code: "WEEKLY_REPLACED", error_message: "Lượt cũ bỏ dở; lượt tuần đã thay." })
+                .eq("id", runId)
+                .eq("user_id", userId);
+            await admin
+              .from("content_research_jobs")
+              .update({ status: "cancelled", lease_token: null, leased_until: null, updated_at: at })
+              .eq("id", id)
+              .eq("user_id", userId);
+          },
+          start: (userId) =>
+            startResearchJob(
+              repository(admin, userId),
+              personalRepository(admin, userId),
+              { kind: "weekly" },
+            ),
+          step: (userId, id) =>
+            stepResearchJob(
+              repository(admin, userId),
+              personalRepository(admin, userId),
+              id,
+              config,
+            ),
+        });
+      },
+    };
     const server = createResearchServer({
       voice,
+      weekly,
       allowedOrigins: RESEARCH_ALLOWED_ORIGINS.split(",")
         .map((s) => s.trim())
         .filter(Boolean),

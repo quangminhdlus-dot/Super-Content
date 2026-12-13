@@ -18,6 +18,7 @@ import {
   parseTitles,
   transition,
   visible,
+  fromResearch,
 } from "./model.js";
 import * as db from "./storage.js";
 import { cloud, fetchVideos, saveVideo } from "./cloud.js";
@@ -116,6 +117,7 @@ let user = null,
   view = "ideas",
   selected = new Set(),
   search = "",
+  origin = "",
   editing = null,
   working = false,
   syncMessage = "",
@@ -128,6 +130,9 @@ const rows = () =>
     .filter(
       (v) =>
         visible(v, view) &&
+        (view !== "ideas" ||
+          !origin ||
+          (origin === "research") === fromResearch(v)) &&
         `${v.title} ${v.notes} ${view === "script" ? v.script ?? "" : ""}`
           .toLocaleLowerCase("vi")
           .includes(search.toLocaleLowerCase("vi")),
@@ -223,6 +228,14 @@ function updateStatus() {
 }
 initResearch({
   getUser: () => user,
+  // Rewrites an idea just accepted from a weekly topic (title and evidence notes), then syncs.
+  updateIdea: async (id, change) => {
+    if (!records.some((r) => r.video.id === id)) await reload();
+    if (!records.some((r) => r.video.id === id)) return false;
+    await enqueue(id, (old) => ({ ...old, ...change(old) }));
+    scheduleSync();
+    return true;
+  },
   onImported: async () => {
     await sync();
     await reload();
@@ -282,7 +295,21 @@ function boardHTML() {
 function listHTML() {
   const i = STAGES.indexOf(view);
   const title = LABELS[i] || (view === "archive" ? "Lưu trữ" : "Thùng rác");
-  return `<section class="page-heading production-heading"><div><h1>${title}<span class="heading-count">${count(view)}</span></h1></div>${view === "ideas" ? `<button class="primary" data-action="add">${icon("plus")} Thêm ý tưởng</button>` : ""}</section><section class="panel list-panel"><div class="list-toolbar"><label class="search">${icon("search")}<input id="search" placeholder="Tìm kiếm tiêu đề, ghi chú…" aria-label="Tìm kiếm" value="${e(search)}"></label><span class="sort-label">Mới nhất trước</span></div><div class="list-caption"><label><input type="checkbox" id="select-all"> <span>Chọn tất cả</span></label><span id="result-count"></span></div><div id="rows"></div></section>`;
+  return `<section class="page-heading production-heading"><div><h1>${title}<span class="heading-count">${count(view)}</span></h1></div>${view === "ideas" ? `<button class="primary" data-action="add">${icon("plus")} Thêm ý tưởng</button>` : ""}</section><section class="panel list-panel"><div class="list-toolbar"><label class="search">${icon("search")}<input id="search" placeholder="Tìm kiếm tiêu đề, ghi chú…" aria-label="Tìm kiếm" value="${e(search)}"></label>${view === "ideas" ? originFilter() : ""}<span class="sort-label">Mới nhất trước</span></div><div class="list-caption"><label><input type="checkbox" id="select-all"> <span>Chọn tất cả</span></label><span id="result-count"></span></div><div id="rows"></div></section>`;
+}
+function originFilter() {
+  const ideas = videos().filter((v) => visible(v, "ideas")),
+    research = ideas.filter(fromResearch).length;
+  return `<div class="origin-filter" role="group" aria-label="Nguồn ý tưởng">${[
+    ["", "Tất cả", ideas.length],
+    ["personal", "Cá nhân", ideas.length - research],
+    ["research", "Từ nghiên cứu", research],
+  ]
+    .map(
+      ([v, l, n]) =>
+        `<button type="button" data-origin="${v}" aria-pressed="${origin === v}">${l} <b>${n}</b></button>`,
+    )
+    .join("")}</div>`;
 }
 function renderRows() {
   const list = rows(),
@@ -292,7 +319,7 @@ function renderRows() {
     ? list
         .map(
           (v) =>
-            `<article class="video-row ${selected.has(v.id) ? "selected" : ""}"><label class="row-selector"><input type="checkbox" class="row-check" data-id="${v.id}" aria-label="Chọn ${e(v.title)}" ${selected.has(v.id) ? "checked" : ""}></label><button class="video-main" data-open="${v.id}"><strong>${e(v.title || "Ý tưởng chưa có tiêu đề")}</strong><span>${e((v.notes || v.script)?.slice(0, 90) || "Chưa có nội dung")}</span></button><span class="tag ${v.script ? "ready" : ""}">${view === "script" ? (v.script ? "Đang viết" : "Chưa viết") : e(LABELS[STAGES.indexOf(displayStage(v.stage))])}</span></article>`,
+            `<article class="video-row ${selected.has(v.id) ? "selected" : ""}"><label class="row-selector"><input type="checkbox" class="row-check" data-id="${v.id}" aria-label="Chọn ${e(v.title)}" ${selected.has(v.id) ? "checked" : ""}></label><button class="video-main" data-open="${v.id}"><strong>${e(v.title || "Ý tưởng chưa có tiêu đề")}</strong><span>${e((v.notes || v.script)?.slice(0, 90) || "Chưa có nội dung")}</span></button>${view === "ideas" && fromResearch(v) ? '<span class="tag origin-tag">Nghiên cứu</span>' : ""}<span class="tag ${v.script ? "ready" : ""}">${view === "script" ? (v.script ? "Đang viết" : "Chưa viết") : e(LABELS[STAGES.indexOf(displayStage(v.stage))])}</span></article>`,
         )
         .join("")
     : `<div class="empty"><span class="empty-icon">${icon(view)}</span><h2>${search ? "Không tìm thấy nội dung" : "Chưa có video ở đây"}</h2><p>${search ? "Thử tìm bằng từ khóa khác." : view === "ideas" ? "Ghi lại nội dung ý tưởng; AI có thể gợi ý tiêu đề sau." : "Video sẽ xuất hiện khi bạn chuyển đến công đoạn này."}</p>${view === "ideas" && !search ? '<button class="primary" data-action="add">+ Thêm ý tưởng đầu tiên</button>' : ""}</div>`;
@@ -1144,13 +1171,24 @@ document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("button");
   if (!b) return;
   try {
-    if (b.dataset.view) {
+    if (b.dataset.origin !== undefined) {
+      origin = b.dataset.origin;
+      selected.clear();
+      document
+        .querySelectorAll("[data-origin]")
+        .forEach((x) =>
+          x.setAttribute("aria-pressed", String(x.dataset.origin === origin)),
+        );
+      renderRows();
+      renderSelection();
+    } else if (b.dataset.view) {
       await voice.stopInline();
       await writeChain;
       view = b.dataset.view;
       editing = null;
       selected.clear();
       search = "";
+      origin = "";
       dialog.close();
       render();
     } else if (b.dataset.themeChoice) {
