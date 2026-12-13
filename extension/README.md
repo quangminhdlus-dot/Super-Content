@@ -8,8 +8,8 @@ Anh tự lướt YouTube như bình thường. Tiện ích ghi lại những vid
 2. Bật công tắc **Chế độ dành cho nhà phát triển** (Developer mode) ở góc trên bên phải. Ba nút mới hiện ra ở hàng trên.
 3. Bấm **Tải tiện ích đã giải nén** (Load unpacked), chọn thư mục `extension` này. Thẻ "Super Content: thu video YouTube" hiện ra, biểu tượng ngôi sao vàng có dấu "?" vì chưa có mã kết nối.
 4. Ghim tiện ích: bấm biểu tượng mảnh ghép trên thanh công cụ, bấm cái ghim cạnh "Super Content".
-5. Mở Super Content, vào **Cài đặt**, mục **Tiện ích Chrome thu video YouTube**, bấm **Tạo mã kết nối** rồi **Sao chép mã**.
-6. Bấm biểu tượng ngôi sao của tiện ích. Bảng bên mở ra. Dán mã vào ô **Mã kết nối**, gõ tên cho tài khoản này (ví dụ "Kênh chính"), bấm **Lưu**. Dòng trạng thái báo "Đã kết nối".
+5. Mở Super Content (https://quangminhdlus-dot.github.io/Super-Content/), bấm biểu tượng bánh răng **Cài đặt** ở góc trên bên phải, kéo xuống mục **Tiện ích Chrome thu video YouTube**, bấm **Tạo mã kết nối** rồi **Sao chép mã**.
+6. Bấm biểu tượng ngôi sao của tiện ích. Bảng bên mở ra. Dán mã vào ô **Mã kết nối**, bấm **Lưu mã kết nối**. Dòng trạng thái báo "Đã lưu mã và kết nối thành công." Gõ tên vào ô **Tên tài khoản này** (ví dụ "Kênh chính"), bấm **Lưu tên**.
 
 ## Nhiều tài khoản
 
