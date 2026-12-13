@@ -6,13 +6,15 @@ test("natural-language missions persist, separate method/source and preserve lon
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("./");
   await page.locator(".research-shortcut").click();
-  await page.getByRole("button", { name: "Tự nghiên cứu", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Tự nghiên cứu", exact: true })
+    .click();
   await expect(page.locator("#search-method")).toHaveValue("description");
   await page
     .getByRole("button", { name: "Tiêu chuẩn & bộ lọc", exact: true })
     .click();
   await page
-    .locator("[name=topics]")
+    .locator("[name=core]")
     .fill("Tiêu chuẩn lâu dài về giá trị và lãnh đạo");
   await page
     .getByRole("button", { name: "Lưu tiêu chuẩn mới", exact: true })
@@ -49,13 +51,15 @@ test("natural-language missions persist, separate method/source and preserve lon
   await page
     .getByRole("button", { name: "Tiêu chuẩn & bộ lọc", exact: true })
     .click();
-  await expect(page.locator("[name=topics]")).toHaveValue(
+  await expect(page.locator("[name=core]")).toHaveValue(
     "Tiêu chuẩn lâu dài về giá trị và lãnh đạo",
   );
   await expect(page.locator(".history-item")).toHaveCount(1);
   await page.reload();
   await page.locator(".research-shortcut").click();
-  await page.getByRole("button", { name: "Tự nghiên cứu", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Tự nghiên cứu", exact: true })
+    .click();
   await page.locator(".mission-options summary").click();
   await page
     .locator("#saved-mission")

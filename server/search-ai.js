@@ -1,7 +1,7 @@
 import { ResearchError } from "./validation.js";
 import { validatePlan } from "../shared/search.js";
 import {
-  applyAI,
+  applyMissionAI,
   retrieveMemories,
   similarity,
 } from "../shared/personalization.js";
@@ -226,7 +226,7 @@ export async function evaluateSearch(
         502,
       );
     const market = v.analysis.market_score ?? v.analysis.score;
-    const personal = applyAI(v.analysis, a, profile.content.weights);
+    const personal = applyMissionAI(v.analysis, a);
     return {
       ...v,
       analysis: {
