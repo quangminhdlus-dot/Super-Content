@@ -1,42 +1,25 @@
-# Lượt nghiên cứu tự động mỗi Chủ nhật 18:00 giờ Việt Nam (11:00 UTC).
-# Gọi máy chủ Render bằng khóa CRON_SECRET (đặt ở cả Render và secret của kho), lặp tới khi lượt tuần xong.
-# Lỗi thì GitHub gửi thư báo lượt chạy thất bại; app cũng cảnh báo khi quá 8 ngày chưa có lượt tuần.
-# Lưu ý: GitHub tự tắt lịch nếu kho không có hoạt động 60 ngày; bật lại ở tab Actions.
+# NHÁNH TẠM, KHÔNG GỘP: lấy số liệu YouTube cho video trong Kho ý tưởng để phân tích thủ công (13/12/2026).
+# Chỉ đọc YouTube, không đụng Supabase. Kết quả là tệp tải về, tự xóa sau 1 ngày.
 name: Nghiên cứu tuần
 on:
-  schedule:
-    - cron: "0 11 * * 0"
   workflow_dispatch:
-permissions: {}
-concurrency:
-  group: weekly-research
-  cancel-in-progress: false
+permissions:
+  contents: read
 jobs:
-  weekly:
+  inbox:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
-      - name: Chạy lượt tuần trên máy chủ
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Lấy số liệu
         env:
-          API: ${{ vars.VITE_RESEARCH_API_URL }}
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
-        run: |
-          set -u
-          if [ -z "$CRON_SECRET" ]; then echo "::error::Chưa đặt secret CRON_SECRET trong kho."; exit 1; fi
-          if [ -z "$API" ]; then echo "::error::Chưa có biến VITE_RESEARCH_API_URL."; exit 1; fi
-          force=$MANUAL
-          for i in $(seq 1 40); do
-            code=$(curl -sS -m 150 -o out.json -w '%{http_code}' -X POST \
-              -H "x-cron-secret: $CRON_SECRET" -H 'content-type: application/json' \
-              -d "{\"force\":$force}" "${API%/}/api/research/weekly" || echo 000)
-            echo "Lần $i: HTTP $code $(head -c 600 out.json 2>/dev/null)"
-            if [ "$code" = 200 ]; then
-              force=false
-              if grep -q '"done":true' out.json; then echo "Lượt tuần đã xong."; exit 0; fi
-            elif [ "$code" = 401 ] || [ "$code" = 503 ] && grep -q 'WEEKLY_CONFIG\|WEEKLY_AUTH' out.json 2>/dev/null; then
-              echo "::error::Khóa CRON_SECRET trên Render và trong kho chưa khớp hoặc chưa đặt."; exit 1
-            fi
-            sleep 20
-          done
-          echo "::error::Lượt tuần chưa xong sau 40 lần gọi."; exit 1
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: IDS="$(cat scripts/inbox-ids.txt)" node scripts/inbox-stats.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inbox-stats
+          path: inbox-stats.json
+          retention-days: 1
