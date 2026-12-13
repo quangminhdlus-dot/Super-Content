@@ -26,6 +26,8 @@ export const SCORE_PARTS = { outlier: 50, debate: 25, fit: 25 };
 export const CORE_SHARE = 70;
 // An adjacent-circle video must beat its own channel's median by at least this much.
 export const ADJACENT_MIN_RATIO = 3;
+// A core-circle video must at least clearly beat its channel's usual level (virality first).
+export const CORE_MIN_RATIO = 1.5;
 // Five Champion pillars and target share of the content mix (public, from the approved SPEC).
 export const PILLARS = [
   { id: "vung_vang", name: "Vững vàng", target: 25 },
@@ -420,11 +422,18 @@ export function pickWeekly(candidates, limit, share = CORE_SHARE) {
       .filter((v) => v.analysis?.circle !== "outside")
       .sort((a, b) => b.analysis.score - a.analysis.score),
     coreSlots = Math.round((limit * share) / 100),
-    core = sorted.filter((v) => v.analysis.circle === "core"),
-    adjacent = sorted.filter(
+    lift = (v) =>
+      Math.max(v.analysis.view_ratio || 0, v.analysis.growth_ratio || 0),
+    // Without enough channel history the ratio is unknown: a core video is then not held back.
+    unmeasured = (v) =>
+      v.analysis.view_ratio == null && v.analysis.growth_ratio == null,
+    core = sorted.filter(
       (v) =>
-        v.analysis.circle !== "core" &&
-        (v.analysis.view_ratio || 0) >= ADJACENT_MIN_RATIO,
+        v.analysis.circle === "core" &&
+        (unmeasured(v) || lift(v) >= CORE_MIN_RATIO),
+    ),
+    adjacent = sorted.filter(
+      (v) => v.analysis.circle !== "core" && lift(v) >= ADJACENT_MIN_RATIO,
     );
   const picks = core.slice(0, coreSlots);
   for (const v of adjacent) {
@@ -458,4 +467,76 @@ export function excludedBy(video, terms) {
     if (t && hay.includes(` ${t} `)) return term;
   }
   return null;
+}
+// Search phrases for weekly discovery: each comma phrase of the circles is a query as people type it.
+// About 70% from the core circle, the rest from the adjacent circle, rotating each week
+// so every phrase gets searched over a few weeks without spending the daily search bucket.
+export const DISCOVERY_QUERIES = 24;
+export function discoveryQueries(
+  criteria,
+  extra = [],
+  week = 0,
+  max = DISCOVERY_QUERIES,
+) {
+  const c = normalizeCriteria(criteria),
+    phrases = (text) => [
+      ...new Set(
+        String(text || "")
+          .split(/\r?\n|,/)
+          .map((p) => p.trim().replace(/\s+/g, " "))
+          .filter((p) => {
+            const words = normalizeText(p).match(/[a-z0-9]+/g) || [];
+            return (
+              p.length >= 4 &&
+              p.length <= 100 &&
+              words.some((w) => !ENGLISH_STOP.has(w)) &&
+              !ENGLISH_STOP.has(words.at(-1))
+            );
+          }),
+      ),
+    ],
+    rotate = (list, n) => {
+      if (!list.length || n <= 0) return [];
+      const start = (week * n) % list.length;
+      return [...list.slice(start), ...list.slice(0, start)].slice(
+        0,
+        Math.min(n, list.length),
+      );
+    };
+  const own = [...new Set(extra.map((k) => String(k).trim()).filter(Boolean))],
+    room = Math.max(0, max - own.length),
+    core = phrases(c.core),
+    adjacent = phrases(c.adjacent),
+    coreCount = adjacent.length
+      ? Math.round((room * c.core_share) / 100)
+      : room,
+    picked = [
+      ...own,
+      ...rotate(core, coreCount),
+      ...rotate(adjacent, room - Math.min(coreCount, core.length)),
+    ];
+  return [...new Set(picked)].slice(0, max);
+}
+export const weekNumber = (date = new Date()) =>
+  Math.floor(Date.parse(date) / (7 * 86400000));
+// Discovery keeps English-speaking videos: the declared audio language when YouTube has it,
+// otherwise a title written mostly in Latin letters.
+export function looksEnglish(video) {
+  const lang = String(video.language || "").toLowerCase();
+  if (lang) return lang.startsWith("en");
+  const letters = String(video.title || "").match(/\p{L}/gu) || [],
+    latin = letters.filter((ch) => /[a-z]/i.test(ch));
+  return letters.length > 0 && latin.length / letters.length >= 0.8;
+}
+// The fast AI sorts titles into circles before scoring; the score follows the new circle.
+export function applyCircle(personal, circle) {
+  if (!["core", "adjacent", "outside"].includes(circle)) return personal;
+  const components = { ...personal.components, fit: FIT[circle] };
+  return {
+    ...personal,
+    circle,
+    circle_source: "ai-triage",
+    components,
+    score: combine(components),
+  };
 }

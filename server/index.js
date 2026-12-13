@@ -8,12 +8,14 @@ import { ResearchError } from "./validation.js";
 import { createVoiceService, createVoiceLimiter } from "./voice.js";
 import { MAX_AUDIO_BYTES } from "../shared/voice.js";
 import { secretMatches, weeklyTick } from "./weekly.js";
+import { compareAI } from "./ai-compare.js";
 export function createResearchServer({
   authenticate,
   scan,
   jobs,
   voice,
   weekly = null,
+  ai = null,
   allowedOrigins = [],
   version = process.env.RENDER_GIT_COMMIT || null,
 }) {
@@ -52,6 +54,7 @@ export function createResearchServer({
         status: "ok",
         version,
         voice: { configured: voice?.configured === true },
+        ai: ai || { provider: null, claude: false },
       });
     if (req.url === "/api/research/weekly" && req.method === "POST") {
       // Called by the Sunday scheduler, never by the browser: a server-side secret, no user token.
@@ -61,7 +64,10 @@ export function createResearchServer({
           error: "Chưa đặt CRON_SECRET trên máy chủ.",
         });
       if (!secretMatches(req.headers["x-cron-secret"], weekly.secret))
-        return reply(401, { code: "WEEKLY_AUTH", error: "Sai khóa lịch chạy." });
+        return reply(401, {
+          code: "WEEKLY_AUTH",
+          error: "Sai khóa lịch chạy.",
+        });
       try {
         let bytes = 0;
         const chunks = [];
@@ -84,8 +90,14 @@ export function createResearchServer({
         const safe =
           error instanceof ResearchError
             ? error
-            : new ResearchError("WEEKLY_FAILED", "Lượt tuần chưa hoàn tất.", 503);
-        console.warn(JSON.stringify({ event: "weekly_failed", code: safe.code }));
+            : new ResearchError(
+                "WEEKLY_FAILED",
+                "Lượt tuần chưa hoàn tất.",
+                503,
+              );
+        console.warn(
+          JSON.stringify({ event: "weekly_failed", code: safe.code }),
+        );
         return reply(safe.status, { code: safe.code, error: safe.message });
       }
     }
@@ -101,7 +113,11 @@ export function createResearchServer({
       /^\/api\/research\/jobs\/([0-9a-f-]{36})\/step$/,
     );
     if (
-      (!["/api/research/scan", "/api/research/jobs"].includes(req.url) &&
+      (![
+        "/api/research/scan",
+        "/api/research/jobs",
+        "/api/research/ai-compare",
+      ].includes(req.url) &&
         !step &&
         !voiceOperation) ||
       req.method !== "POST"
@@ -138,7 +154,9 @@ export function createResearchServer({
           );
         const release = reserveVoice(user.id, voiceOperation);
         const started = performance.now();
-        let providerStarted, outcome = "DISCONNECTED", purpose = voiceOperation;
+        let providerStarted,
+          outcome = "DISCONNECTED",
+          purpose = voiceOperation;
         const controller = new AbortController();
         const disconnect = () => {
           if (!res.writableEnded) controller.abort();
@@ -195,20 +213,40 @@ export function createResearchServer({
             providerStarted = performance.now();
             if (voiceOperation === "title") {
               if (input?.purpose === "idea") purpose = "idea";
-              result = input?.purpose === "idea"
-                ? await voice.suggestIdeaTitle(input.original, controller.signal)
-                : await voice.suggestTitle(input?.original, controller.signal);
-            } else result = await voice.polish(input?.original, controller.signal);
+              result =
+                input?.purpose === "idea"
+                  ? await voice.suggestIdeaTitle(
+                      input.original,
+                      controller.signal,
+                    )
+                  : await voice.suggestTitle(
+                      input?.original,
+                      controller.signal,
+                    );
+            } else
+              result = await voice.polish(input?.original, controller.signal);
           }
-          if (!controller.signal.aborted) { outcome = "OK"; reply(200, result); }
+          if (!controller.signal.aborted) {
+            outcome = "OK";
+            reply(200, result);
+          }
         } catch (error) {
           outcome = error instanceof ResearchError ? error.code : "ERROR";
           throw error;
         } finally {
           const end = performance.now();
-          console.info(JSON.stringify({ event: "voice_timing", purpose, outcome,
-            body_ms: Math.round((providerStarted ?? end) - started),
-            provider_ms: providerStarted == null ? null : Math.round(end - providerStarted) }));
+          console.info(
+            JSON.stringify({
+              event: "voice_timing",
+              purpose,
+              outcome,
+              body_ms: Math.round((providerStarted ?? end) - started),
+              provider_ms:
+                providerStarted == null
+                  ? null
+                  : Math.round(end - providerStarted),
+            }),
+          );
           res.off("close", disconnect);
           release();
         }
@@ -237,6 +275,11 @@ export function createResearchServer({
             "JOB_INPUT",
             "Dữ liệu job phải là một đối tượng JSON.",
           );
+        if (req.url === "/api/research/ai-compare") {
+          if (!jobs.compare)
+            throw new ResearchError("AI_COMPARE", "Chưa bật so thử AI.", 503);
+          return reply(200, await jobs.compare(user));
+        }
         reply(
           200,
           step ? await jobs.step(user, step[1]) : await jobs.start(user, input),
@@ -272,6 +315,8 @@ if (
     YOUTUBE_API_KEY,
     OPENAI_API_KEY,
     OPENAI_MODEL,
+    ANTHROPIC_API_KEY,
+    AI_PROVIDER,
     RESEARCH_ALLOWED_ORIGINS,
     CRON_SECRET,
     PORT,
@@ -301,10 +346,13 @@ if (
       editModel: process.env.OPENAI_VOICE_EDIT_MODEL,
       youtubeKey: YOUTUBE_API_KEY,
     });
+    // AI_PROVIDER=claude switches the weekly AI to Claude once anh has compared both.
     const config = {
       youtubeKey: YOUTUBE_API_KEY,
       openaiKey: OPENAI_API_KEY,
       openaiModel: OPENAI_MODEL,
+      anthropicKey: ANTHROPIC_API_KEY,
+      aiProvider: AI_PROVIDER === "claude" ? "claude" : "openai",
     };
     const weekly = {
       secret: CRON_SECRET,
@@ -315,7 +363,11 @@ if (
           .eq("enabled", true)
           .limit(5000);
         if (owners.error)
-          throw new ResearchError("WEEKLY_USERS", "Chưa đọc được danh sách kênh.", 503);
+          throw new ResearchError(
+            "WEEKLY_USERS",
+            "Chưa đọc được danh sách kênh.",
+            503,
+          );
         return weeklyTick({
           users: [...new Set(owners.data.map((r) => r.user_id))],
           force,
@@ -323,12 +375,18 @@ if (
           jobsOf: async (userId) => {
             const { data, error } = await admin
               .from("content_research_jobs")
-              .select("id,run_id,status,settings,cursor,tasks,api_units,created_at,updated_at")
+              .select(
+                "id,run_id,status,settings,cursor,tasks,api_units,created_at,updated_at",
+              )
               .eq("user_id", userId)
               .order("created_at", { ascending: false })
               .limit(20);
             if (error)
-              throw new ResearchError("WEEKLY_JOBS", "Chưa đọc được tiến trình.", 503);
+              throw new ResearchError(
+                "WEEKLY_JOBS",
+                "Chưa đọc được tiến trình.",
+                503,
+              );
             return data;
           },
           cancelJob: async (userId, id, runId) => {
@@ -336,12 +394,22 @@ if (
             if (runId)
               await admin
                 .from("content_research_runs")
-                .update({ status: "failed", completed_at: at, error_code: "WEEKLY_REPLACED", error_message: "Lượt cũ bỏ dở; lượt tuần đã thay." })
+                .update({
+                  status: "failed",
+                  completed_at: at,
+                  error_code: "WEEKLY_REPLACED",
+                  error_message: "Lượt cũ bỏ dở; lượt tuần đã thay.",
+                })
                 .eq("id", runId)
                 .eq("user_id", userId);
             await admin
               .from("content_research_jobs")
-              .update({ status: "cancelled", lease_token: null, leased_until: null, updated_at: at })
+              .update({
+                status: "cancelled",
+                lease_token: null,
+                leased_until: null,
+                updated_at: at,
+              })
               .eq("id", id)
               .eq("user_id", userId);
           },
@@ -363,6 +431,15 @@ if (
     };
     const server = createResearchServer({
       voice,
+      ai: {
+        provider:
+          config.aiProvider === "claude" && ANTHROPIC_API_KEY
+            ? "claude"
+            : OPENAI_API_KEY
+              ? "openai"
+              : null,
+        claude: Boolean(ANTHROPIC_API_KEY),
+      },
       weekly,
       allowedOrigins: RESEARCH_ALLOWED_ORIGINS.split(",")
         .map((s) => s.trim())
@@ -385,12 +462,10 @@ if (
             repository(admin, user.id),
             personalRepository(admin, user.id),
             id,
-            {
-              youtubeKey: YOUTUBE_API_KEY,
-              openaiKey: OPENAI_API_KEY,
-              openaiModel: OPENAI_MODEL,
-            },
+            config,
           ),
+        compare: (user) =>
+          compareAI(personalRepository(admin, user.id), config),
       },
     });
     server.requestTimeout = 100000;

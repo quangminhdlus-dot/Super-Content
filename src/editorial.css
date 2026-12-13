@@ -996,3 +996,54 @@ html[data-theme="dark"] .sidebar .nav-item.active {
   font-weight: 600;
   padding: 8px 0;
 }
+
+/* Kênh gợi ý theo dõi (13/12/2026): kênh lạ có video vượt trội, theo dõi bằng một nút. */
+.suggest-channels {
+  margin: 16px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.suggest-channels h3 {
+  margin: 0 0 4px;
+}
+.suggest-channels ul {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.suggest-channels li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.suggest-channels li > div:first-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+.suggest-channels small {
+  color: var(--muted);
+}
+.suggest-channels .suggest-video {
+  overflow-wrap: anywhere;
+}
+.suggest-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+/* Shorts nổi bật: xếp hạng riêng, không lấn video dài. */
+.shorts-heading {
+  margin: 28px 0 4px;
+  font-size: 1.15rem;
+}

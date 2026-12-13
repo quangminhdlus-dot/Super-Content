@@ -21,6 +21,13 @@ export const durationBucket = (seconds) =>
       : seconds <= 1200
         ? "medium"
         : "long";
+// YouTube Shorts are at most three minutes; everything longer is long-form.
+export const videoFormat = (seconds) =>
+  seconds === null || seconds === undefined
+    ? null
+    : seconds <= 180
+      ? "short"
+      : "long";
 export function velocity(video, snapshots, now) {
   const previous = snapshots
     .filter(
@@ -61,22 +68,33 @@ export function scoreVideo(
   now = Date.now(),
   context = null,
 ) {
-  const age = Math.max(1 / 24, (now - Date.parse(video.published_at)) / DAY),
-    bucket = durationBucket(video.duration_seconds);
-  const peers = pool.filter(
-    (p) =>
-      p.youtube_id !== video.youtube_id &&
-      (!p.collected_at || now - Date.parse(p.collected_at) <= DAY) &&
-      now - Date.parse(video.published_at) >= 3600000 &&
-      now - Date.parse(p.published_at) >= 3600000 &&
-      p.channel_id === video.channel_id &&
-      !!video.category_id &&
-      p.category_id === video.category_id &&
-      bucket !== "unknown" &&
-      durationBucket(p.duration_seconds) === bucket &&
-      Math.max(1 / 24, (now - Date.parse(p.published_at)) / DAY) / age >= 0.5 &&
-      Math.max(1 / 24, (now - Date.parse(p.published_at)) / DAY) / age <= 2,
-  );
+  const age = Math.max(1 / 24, (now - Date.parse(video.published_at)) / DAY);
+  // Peers: same channel, same format (Shorts vs long), last 12 months, fresh statistics.
+  // Prefer uploads of a similar age; when a channel posts too rarely for that,
+  // compare against older uploads only (they had more time, so the ratio stays conservative).
+  const format = videoFormat(video.duration_seconds),
+    ageOf = (p) => Math.max(1 / 24, (now - Date.parse(p.published_at)) / DAY),
+    family =
+      format === null || now - Date.parse(video.published_at) < 3600000
+        ? []
+        : pool.filter(
+            (p) =>
+              p.youtube_id !== video.youtube_id &&
+              p.channel_id === video.channel_id &&
+              (!p.collected_at || now - Date.parse(p.collected_at) <= DAY) &&
+              now - Date.parse(p.published_at) >= 3600000 &&
+              ageOf(p) <= 365 &&
+              videoFormat(p.duration_seconds) === format,
+          ),
+    similar = family.filter(
+      (p) => ageOf(p) / age >= 0.5 && ageOf(p) / age <= 2,
+    ),
+    older = family
+      .filter((p) => ageOf(p) >= age)
+      .sort((a, b) => ageOf(a) - ageOf(b))
+      .slice(0, 30),
+    peers = similar.length >= 5 ? similar : older,
+    peerMethod = similar.length >= 5 ? "similar-age" : "older-uploads";
   const baseline = median(peers.map((v) => v.views)),
     ratio = peers.length >= 5 && baseline > 0 ? video.views / baseline : null;
   const speed = context
@@ -120,8 +138,8 @@ export function scoreVideo(
   );
   const reasons = [
     ratio === null
-      ? `Chưa đủ mẫu cùng kênh, danh mục, độ dài và tuổi video (${peers.length}/5 mẫu).`
-      : `Lượt xem bằng ${ratio.toFixed(2)}× trung vị ${peers.length} video tương đồng (${Math.round(baseline).toLocaleString("vi-VN")} lượt).`,
+      ? `Chưa đủ mẫu cùng kênh, cùng loại ${format === "short" ? "Shorts" : "video dài"} (${peers.length}/5 mẫu).`
+      : `Lượt xem bằng ${ratio.toFixed(2)}× trung vị ${peers.length} video ${format === "short" ? "Shorts" : "dài"} ${peerMethod === "similar-age" ? "cùng độ tuổi" : "cũ hơn"} của kênh (${Math.round(baseline).toLocaleString("vi-VN")} lượt).`,
     speed === null
       ? "Chưa có hai lần ghi nhận cách nhau ít nhất 1 giờ để đo tăng trưởng."
       : `Tăng khoảng ${Math.round(speed).toLocaleString("vi-VN")} lượt/ngày giữa các lần ghi nhận; ${growthRatio === null ? "chưa đủ mẫu để kết luận tăng trưởng vượt trội." : `${growthRatio.toFixed(2)}× tốc độ trung vị nhóm so sánh.`}`,
@@ -142,6 +160,8 @@ export function scoreVideo(
           ? "limited"
           : "low",
     peers: peers.length,
+    peer_method: ratio === null ? null : peerMethod,
+    format,
     view_ratio: ratio,
     views_per_day: speed,
     growth_ratio: growthRatio,
@@ -149,7 +169,7 @@ export function scoreVideo(
     reasons,
     angle: `Đối chiếu luận điểm của “${video.title}” với trải nghiệm hoặc dữ liệu riêng của bạn; bổ sung ví dụ thực tế và tránh sao chép kịch bản.`,
     angle_source: "editorial_template",
-    method: "age-duration-v1",
-    note: "Danh mục YouTube và độ dài chỉ là đại diện cho loại nội dung, không xác định chắc chắn Shorts hay cùng thể loại chi tiết. Đây là sàng lọc cơ hội, không phải dự báo thành công.",
+    method: "channel-format-v2",
+    note: "Video từ 3 phút trở xuống được tính là Shorts. Đây là sàng lọc cơ hội, không phải dự báo thành công.",
   };
 }

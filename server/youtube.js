@@ -7,15 +7,31 @@ export function durationSeconds(iso = "") {
     : null;
 }
 export class YouTube {
-  constructor(key, { fetcher = fetch, signal, budget = 650 } = {}) {
+  constructor(
+    key,
+    { fetcher = fetch, signal, budget = 650, searchBudget = 60 } = {},
+  ) {
     this.key = key;
+    this.searches = 0;
+    this.searchBudget = searchBudget;
     this.fetcher = fetcher;
     this.signal = signal;
     this.units = 0;
     this.budget = Math.min(650, Math.max(0, budget));
   }
   async get(resource, params) {
-    const cost = resource === "search" ? 100 : 1;
+    // search.list costs 1 unit from its own bucket of 100 calls a day (YouTube, 2026);
+    // count it separately so one run never spends the whole day's searches.
+    const cost = 1;
+    if (resource === "search") {
+      if (this.searches >= this.searchBudget)
+        throw new ResearchError(
+          "SEARCH_BUDGET",
+          "Đã dùng hết số lần tìm kiếm YouTube dành cho lượt này.",
+          429,
+        );
+      this.searches++;
+    }
     if (this.units + cost > this.budget)
       throw new ResearchError(
         "QUOTA_BUDGET",
@@ -116,17 +132,47 @@ export class YouTube {
     }
     return result;
   }
-  async search(keyword, settings) {
+  // Discovery search: most viewed first, optional length filter, English-language bias.
+  async search(
+    keyword,
+    settings,
+    { order = "date", duration = null, language = null, max = 50 } = {},
+  ) {
     const body = await this.get("search", {
       part: "snippet",
       type: "video",
       q: keyword,
-      maxResults: 50,
-      order: "date",
+      maxResults: max,
+      order,
       publishedAfter: `${settings.published_after}T00:00:00Z`,
       publishedBefore: `${settings.published_before}T23:59:59Z`,
+      ...(duration ? { videoDuration: duration } : {}),
+      ...(language ? { relevanceLanguage: language } : {}),
     });
     return (body.items || []).map((x) => x.id?.videoId).filter(Boolean);
+  }
+  // Up to 50 channels per call (1 unit): uploads playlist and public subscriber count.
+  async channelsInfo(ids) {
+    const result = [];
+    for (let i = 0; i < ids.length; i += 50) {
+      const body = await this.get("channels", {
+        part: "snippet,contentDetails,statistics",
+        id: ids.slice(i, i + 50).join(","),
+      });
+      for (const c of body.items || [])
+        if (c.contentDetails?.relatedPlaylists?.uploads)
+          result.push({
+            id: c.id,
+            title: c.snippet?.title || "",
+            uploads: c.contentDetails.relatedPlaylists.uploads,
+            subscribers: c.statistics?.hiddenSubscriberCount
+              ? null
+              : c.statistics?.subscriberCount === undefined
+                ? null
+                : Number(c.statistics.subscriberCount),
+          });
+    }
+    return result;
   }
   async details(ids) {
     const result = [];
@@ -152,6 +198,7 @@ export class YouTube {
           url: `https://www.youtube.com/watch?v=${v.id}`,
           thumbnail: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
           duration_seconds: durationSeconds(v.contentDetails?.duration),
+          language: s.defaultAudioLanguage || s.defaultLanguage || null,
           views: number("viewCount"),
           likes: number("likeCount"),
           comments: number("commentCount"),

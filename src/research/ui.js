@@ -8,7 +8,12 @@ import * as missions from "./missions.js";
 import * as client from "./client.js";
 import * as personal from "./personal-client.js";
 import { personalView } from "./personal-ui.js";
-import { weeklyHTML, weeklyTopics, latestWeekly, topicNotes } from "./weekly-ui.js";
+import {
+  weeklyHTML,
+  weeklyTopics,
+  latestWeekly,
+  topicNotes,
+} from "./weekly-ui.js";
 const QUICK = [
   "Video vượt trội 30 ngày qua về kỷ luật và thói quen",
   "Chủ đề vượt qua thất bại, nghịch cảnh đang được xem nhiều",
@@ -71,7 +76,8 @@ export async function showResearch(target, { refresh = true } = {}) {
   const mounted = container,
     version = epoch;
   if (refresh) {
-    container.innerHTML = '<p class="muted research-loading" role="status">Đang tải nghiên cứu…</p>';
+    container.innerHTML =
+      '<p class="muted research-loading" role="status">Đang tải nghiên cứu…</p>';
     try {
       const loaded = await client.loadResearch(getUser());
       loaded.personal = await personal.loadPersonal(getUser());
@@ -120,12 +126,14 @@ function draw() {
     )
     .join("")}</nav>`;
   if (workspace === "weekly") {
-    container.innerHTML = `${tabs}${loadError ? `<p class="warning">${escape(loadError)}</p>` : ""}${weeklyHTML({
-      proposals: state.proposals,
-      jobs: state.personal?.jobs || [],
-      running,
-      canRun: !local && client.apiConfigured && !loadError,
-    })}`;
+    container.innerHTML = `${tabs}${loadError ? `<p class="warning">${escape(loadError)}</p>` : ""}${weeklyHTML(
+      {
+        proposals: state.proposals,
+        jobs: state.personal?.jobs || [],
+        running,
+        canRun: !local && client.apiConfigured && !loadError,
+      },
+    )}`;
     container.onchange = null;
     container.oninput = null;
     container.onclick = weeklyClick;
@@ -355,8 +363,8 @@ async function runJob(kind, resumeId = null, channelIds = null) {
           : job.settings?.kind === "weekly" && job.status === "completed"
             ? "Đã xong lượt tuần. Chủ đề mới ở bên dưới."
             : job.status === "completed"
-            ? "Đã hoàn tất đánh giá. Đề xuất chờ bạn duyệt."
-            : "Đã dừng; bấm tiếp tục để xử lý phần còn lại.",
+              ? "Đã hoàn tất đánh giá. Đề xuất chờ bạn duyệt."
+              : "Đã dừng; bấm tiếp tục để xử lý phần còn lại.",
       );
     }
   } catch (error) {
@@ -366,6 +374,15 @@ async function runJob(kind, resumeId = null, channelIds = null) {
     }
   } finally {
     running = false;
+    // The weekly strip was drawn while running; give its button back without redrawing the message.
+    const weeklyBtn =
+      epoch === version && mounted.isConnected
+        ? container.querySelector("[data-weekly=run]")
+        : null;
+    if (weeklyBtn) {
+      weeklyBtn.disabled = !getUser() || !client.apiConfigured || !!loadError;
+      weeklyBtn.textContent = "Chạy lượt tuần ngay";
+    }
     if (epoch === version && mounted.isConnected) {
       const btn = container.querySelector("[data-research=scan]");
       if (btn) {
@@ -700,7 +717,9 @@ async function weeklyClick(ev) {
       );
     await onImported();
     await showResearch(container);
-    message(`Đã đưa "${group.topic.title}" vào Kho ý tưởng, kèm ${group.videos.length} video bằng chứng.`);
+    message(
+      `Đã đưa "${group.topic.title}" vào Kho ý tưởng, kèm ${group.videos.length} video bằng chứng.`,
+    );
   } catch (error) {
     b.disabled = false;
     message(error.message, true);

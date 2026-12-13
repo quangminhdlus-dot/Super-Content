@@ -9,6 +9,19 @@ const HINTS = {
   core: "Phát triển bản thân, tâm lý học, thay đổi con người. Cụm từ tiếng Anh người xem hay gõ, cách nhau bằng dấu phẩy hoặc xuống dòng.",
   adjacent: `Lĩnh vực khán giả cũng quan tâm như tiền bạc, sức khỏe, quan hệ. Chỉ lấy video vượt trội từ ${ADJACENT_MIN_RATIO} lần mức thường của kênh trở lên, để mượn khung tiêu đề.`,
 };
+// Channels anh chose to skip stay hidden on this device.
+const DISMISSED = "sc-dismissed-channels";
+function dismissedChannels() {
+  try {
+    return JSON.parse(localStorage.getItem(DISMISSED) || "[]");
+  } catch {
+    return [];
+  }
+}
+function dismissChannel(id) {
+  const list = [...new Set([...dismissedChannels(), id])].slice(-500);
+  localStorage.setItem(DISMISSED, JSON.stringify(list));
+}
 // Channel status shown in the list: resolved, waiting, not found, duplicate or paused.
 function channelStatus(c) {
   if (c.duplicate_of) return ["dup", "Trùng, đã tắt"];
@@ -48,6 +61,13 @@ export async function personalView(
     return;
   }
   if (!target.isConnected) return;
+  // Suggestions are extra: a failure here never blocks the channel list.
+  let suggestions = [];
+  try {
+    suggestions = tab === "channels" ? await store.loadSuggestions(user) : [];
+  } catch {
+    suggestions = [];
+  }
   let search = "",
     group = "",
     notice = "",
@@ -112,7 +132,7 @@ export async function personalView(
       states = data.channels.map((c) => channelStatus(c)[0]),
       followed = states.filter((x) => x === "ok").length,
       waiting = states.filter((x) => x === "wait" || x === "bad").length;
-    return `<section class="panel personal-panel channels-panel"><div class="personal-heading"><div><h2>Kênh theo dõi <span class="heading-count">${data.channels.length}/500</span></h2><p class="muted channel-summary">${followed} kênh đang theo dõi${waiting ? ` · <b class="warn-text">${waiting} kênh chưa nhận diện</b>` : ""}. Mỗi Chủ nhật lượt tuần đọc video mới của các kênh đang theo dõi.</p></div><button data-personal="refresh" ${!user ? "disabled" : ""}>Cập nhật tất cả kênh</button></div><div class="add-channels"><div class="add-channels-body"><label class="field">Dán đường dẫn kênh, mỗi dòng một kênh<textarea id="bulk-channels" rows="2" placeholder="https://www.youtube.com/@tenkenh"></textarea></label><label class="field">Nhóm (không bắt buộc)<input id="bulk-group" maxlength="100" placeholder="Ví dụ: Kênh lớn"></label><button class="primary" data-personal="import">Thêm kênh</button></div></div><div class="channel-filters"><label class="field">Tìm kênh<input id="channel-search" type="search" value="${e(search)}"></label><label class="field">Nhóm<select id="channel-group-filter"><option value="">Tất cả nhóm</option>${groups.map((g) => `<option ${g === group ? "selected" : ""}>${e(g)}</option>`).join("")}</select></label></div><div id="channel-rows" class="channel-list"></div></section>`;
+    return `<section class="panel personal-panel channels-panel"><div class="personal-heading"><div><h2>Kênh theo dõi <span class="heading-count">${data.channels.length}/500</span></h2><p class="muted channel-summary">${followed} kênh đang theo dõi${waiting ? ` · <b class="warn-text">${waiting} kênh chưa nhận diện</b>` : ""}. Mỗi Chủ nhật lượt tuần đọc video mới của các kênh đang theo dõi.</p></div><button data-personal="refresh" ${!user ? "disabled" : ""}>Cập nhật tất cả kênh</button></div><div class="add-channels"><div class="add-channels-body"><label class="field">Dán đường dẫn kênh, mỗi dòng một kênh<textarea id="bulk-channels" rows="2" placeholder="https://www.youtube.com/@tenkenh"></textarea></label><label class="field">Nhóm (không bắt buộc)<input id="bulk-group" maxlength="100" placeholder="Ví dụ: Kênh lớn"></label><button class="primary" data-personal="import">Thêm kênh</button></div></div><div class="channel-filters"><label class="field">Tìm kênh<input id="channel-search" type="search" value="${e(search)}"></label><label class="field">Nhóm<select id="channel-group-filter"><option value="">Tất cả nhóm</option>${groups.map((g) => `<option ${g === group ? "selected" : ""}>${e(g)}</option>`).join("")}</select></label></div>${suggestionsHTML()}<div id="channel-rows" class="channel-list"></div></section>`;
   }
   function renderChannelRows() {
     target.querySelector("#channel-rows").innerHTML =
@@ -207,10 +227,65 @@ export async function personalView(
       '<p class="muted">Có lịch sử sau khi chạy đánh giá từ máy chủ.</p>'
     }</section>`;
   }
+  function suggestionsHTML() {
+    const followed = data.channels
+        .map((c) => c.youtube_channel_id)
+        .filter(Boolean),
+      list = store
+        .suggestionGroups(
+          suggestions.flatMap((g) =>
+            g.videos.map((v) => ({
+              youtube_id: v.youtube_id,
+              data: {
+                channel_id: g.channel_id,
+                channel: g.title,
+                title: v.title,
+                views: v.views,
+              },
+              analysis: {
+                view_ratio: v.view_ratio,
+                channel_subscribers: g.subscribers,
+              },
+            })),
+          ),
+          followed,
+          dismissedChannels(),
+        )
+        .slice(0, 12);
+    if (!list.length) return "";
+    const n = (x) => Number(x).toLocaleString("vi-VN");
+    return `<section class="suggest-channels" aria-label="Kênh gợi ý theo dõi"><h3>Kênh gợi ý theo dõi <span class="heading-count">${list.length}</span></h3><p class="muted">Kênh anh chưa theo dõi, tìm được qua tìm kiếm tuần, có video vượt từ ${ADJACENT_MIN_RATIO} lần mức thường của chính kênh đó và nằm trong nhóm khán giả quan tâm.</p><ul>${list
+      .map((g) => {
+        const v = g.videos[0];
+        return `<li><div><a href="https://www.youtube.com/channel/${encodeURIComponent(g.channel_id)}" target="_blank" rel="noopener noreferrer"><strong>${e(g.title)}</strong></a><small>${g.subscribers != null ? `${n(g.subscribers)} người đăng ký` : "Ẩn số người đăng ký"}</small><a class="suggest-video" href="https://www.youtube.com/watch?v=${encodeURIComponent(v.youtube_id)}" target="_blank" rel="noopener noreferrer">${e(v.title)}</a><small>${v.views != null ? `${n(v.views)} lượt xem` : ""}${v.view_ratio ? ` · <b class="ratio">×${Number(v.view_ratio).toFixed(1)}</b> mức thường của kênh` : ""}${g.videos.length > 1 ? ` · thêm ${g.videos.length - 1} video vượt trội` : ""}</small></div><div class="suggest-actions"><button class="primary" data-suggest-follow="${e(g.channel_id)}" data-suggest-title="${e(g.title)}">Theo dõi kênh này</button><button data-suggest-dismiss="${e(g.channel_id)}">Bỏ qua</button></div></li>`;
+      })
+      .join("")}</ul></section>`;
+  }
   async function handle(ev) {
     const b = ev.target.closest("button");
     if (!b) return;
     try {
+      if (b.dataset.suggestFollow) {
+        const result = store.importChannels(
+          `https://www.youtube.com/channel/${b.dataset.suggestFollow}`,
+          data.channels,
+          "Gợi ý từ khám phá",
+        );
+        await store.saveChannels(
+          user,
+          result.added.map((c) => ({ ...c, title: b.dataset.suggestTitle })),
+        );
+        notice = result.added.length
+          ? `Đã theo dõi ${b.dataset.suggestTitle}. Lượt tuần tới sẽ đọc video của kênh này.`
+          : `${b.dataset.suggestTitle} đã có trong danh sách.`;
+        await reload();
+        return;
+      }
+      if (b.dataset.suggestDismiss) {
+        dismissChannel(b.dataset.suggestDismiss);
+        draw();
+        return;
+      }
       if (b.dataset.editFeedback || b.dataset.deleteFeedback) {
         const id = b.dataset.editFeedback || b.dataset.deleteFeedback;
         if (

@@ -60,7 +60,7 @@ test("exclusion matches whole words only, skips headings, and covers Hindi scrip
   );
 });
 
-test("weekly job reads every followed channel for the last 30 days, plus keywords when set", async () => {
+test("weekly job reads every followed channel for the last 30 days, then discovers by search phrases", async () => {
   let started;
   const channels = [
     { id: "a", url: "https://youtube.com/@a", enabled: true },
@@ -83,11 +83,20 @@ test("weekly job reads every followed channel for the last 30 days, plus keyword
   };
   await startResearchJob(repo, personal, { kind: "weekly" });
   assert.equal(started.settings.kind, "weekly");
-  assert.equal(started.settings.mode, "combined");
+  assert.equal(started.settings.mode, "channels");
   assert.equal(started.settings.result_limit, 12);
-  assert.deepEqual(
-    started.tasks.map((t) => t.type),
-    ["channel", "channel", "keyword", "evaluate"],
+  // Saved keywords come first, then rotating phrases of the circles (24 searches a week).
+  assert.equal(started.settings.discovery[0], "mental toughness");
+  assert.equal(started.settings.discovery.length, 24);
+  const types = started.tasks.map((t) => t.type);
+  assert.deepEqual(types.slice(0, 2), ["channel", "channel"]);
+  assert.equal(types.filter((t) => t === "discover").length, 24);
+  assert.deepEqual(types.slice(-2), ["baselines", "evaluate"]);
+  assert.equal(
+    (Date.parse(started.settings.published_before) -
+      Date.parse(started.settings.discovery_after)) /
+      86400000,
+    14,
   );
   const days =
     (Date.parse(started.settings.published_before) -
@@ -374,4 +383,60 @@ test("weekly endpoint needs the server secret and never accepts a user token", a
   } finally {
     await new Promise((resolve) => unset.close(resolve));
   }
+});
+
+test("weekly AI reads only the videos that can be shown (at most 15), never the whole cache", async () => {
+  const job = {
+    id: "job",
+    run_id: "run-2",
+    created_at: "2026-11-08T11:00:00Z",
+    status: "running",
+    criteria_version: null,
+    settings: {
+      channels: [],
+      keywords: [],
+      mode: "channels",
+      published_after: "2026-10-01",
+      published_before: "2026-11-08",
+      result_limit: 12,
+      query: "",
+      kind: "weekly",
+    },
+    tasks: [{ type: "evaluate" }],
+    cursor: 0,
+    api_units: 0,
+  };
+  const cache = Array.from({ length: 40 }, (_, i) =>
+    video(`How to stop overthinking ${i}`, `vid${String(i).padStart(8, "0")}`),
+  ).map((data) => ({
+    data,
+    sources: ["Kênh: Example"],
+    collected_at: "2026-11-08T00:00:00Z",
+  }));
+  let aiCalls = 0;
+  await stepResearchJob(
+    { history: async () => [] },
+    {
+      claim: async () => job,
+      cache: async () => cache,
+      memories: async () => [],
+      profile: async () => null,
+      channels: async () => [{ enabled: true, youtube_channel_id: channelId }],
+      commit: async () => ({ ...job, status: "completed" }),
+    },
+    "job",
+    { openaiKey: "server-only", youtubeKey: "test" },
+    {
+      now: Date.parse("2026-11-08T12:00:00Z"),
+      fetcher: async (url) => {
+        if (String(url).includes("googleapis"))
+          return Response.json({ items: [] });
+        aiCalls++;
+        return Response.json({ output: [] });
+      },
+    },
+  );
+  // 15 evaluations out of 40 cached videos. All 40 sit at their channel's usual level (1x),
+  // so none is shown and no topic-grouping call follows.
+  assert.equal(aiCalls, 15);
 });
