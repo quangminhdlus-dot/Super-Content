@@ -468,3 +468,75 @@ export function excludedBy(video, terms) {
   }
   return null;
 }
+// Search phrases for weekly discovery: each comma phrase of the circles is a query as people type it.
+// About 70% from the core circle, the rest from the adjacent circle, rotating each week
+// so every phrase gets searched over a few weeks without spending the daily search bucket.
+export const DISCOVERY_QUERIES = 24;
+export function discoveryQueries(
+  criteria,
+  extra = [],
+  week = 0,
+  max = DISCOVERY_QUERIES,
+) {
+  const c = normalizeCriteria(criteria),
+    phrases = (text) => [
+      ...new Set(
+        String(text || "")
+          .split(/\r?\n|,/)
+          .map((p) => p.trim().replace(/\s+/g, " "))
+          .filter((p) => {
+            const words = normalizeText(p).match(/[a-z0-9]+/g) || [];
+            return (
+              p.length >= 4 &&
+              p.length <= 100 &&
+              words.some((w) => !ENGLISH_STOP.has(w)) &&
+              !ENGLISH_STOP.has(words.at(-1))
+            );
+          }),
+      ),
+    ],
+    rotate = (list, n) => {
+      if (!list.length || n <= 0) return [];
+      const start = (week * n) % list.length;
+      return [...list.slice(start), ...list.slice(0, start)].slice(
+        0,
+        Math.min(n, list.length),
+      );
+    };
+  const own = [...new Set(extra.map((k) => String(k).trim()).filter(Boolean))],
+    room = Math.max(0, max - own.length),
+    core = phrases(c.core),
+    adjacent = phrases(c.adjacent),
+    coreCount = adjacent.length
+      ? Math.round((room * c.core_share) / 100)
+      : room,
+    picked = [
+      ...own,
+      ...rotate(core, coreCount),
+      ...rotate(adjacent, room - Math.min(coreCount, core.length)),
+    ];
+  return [...new Set(picked)].slice(0, max);
+}
+export const weekNumber = (date = new Date()) =>
+  Math.floor(Date.parse(date) / (7 * 86400000));
+// Discovery keeps English-speaking videos: the declared audio language when YouTube has it,
+// otherwise a title written mostly in Latin letters.
+export function looksEnglish(video) {
+  const lang = String(video.language || "").toLowerCase();
+  if (lang) return lang.startsWith("en");
+  const letters = String(video.title || "").match(/\p{L}/gu) || [],
+    latin = letters.filter((ch) => /[a-z]/i.test(ch));
+  return letters.length > 0 && latin.length / letters.length >= 0.8;
+}
+// The fast AI sorts titles into circles before scoring; the score follows the new circle.
+export function applyCircle(personal, circle) {
+  if (!["core", "adjacent", "outside"].includes(circle)) return personal;
+  const components = { ...personal.components, fit: FIT[circle] };
+  return {
+    ...personal,
+    circle,
+    circle_source: "ai-triage",
+    components,
+    score: combine(components),
+  };
+}

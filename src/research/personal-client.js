@@ -271,3 +271,51 @@ export async function editFeedback(user, id, decision, reason, remove = false) {
         ),
   }));
 }
+// "Kênh gợi ý theo dõi": channels nobody follows yet whose video beat their own usual level
+// (marked by the weekly run). Grouped by channel, best video first.
+export async function loadSuggestions(user, now = Date.now()) {
+  let rows = [];
+  if (cloud && user)
+    rows = check(
+      await cloud
+        .from("content_research_videos")
+        .select("youtube_id,data,analysis,collected_at")
+        .eq("user_id", user.id)
+        .eq("analysis->>suggest_channel", "true")
+        .gte("collected_at", new Date(now - 30 * 86400000).toISOString())
+        .limit(200),
+    );
+  else rows = (await local(user)).suggestions || [];
+  return suggestionGroups(rows);
+}
+export function suggestionGroups(rows, followed = [], dismissed = []) {
+  const skip = new Set([...followed, ...dismissed]),
+    byChannel = new Map();
+  for (const r of rows) {
+    const id = r.data?.channel_id;
+    if (!id || skip.has(id)) continue;
+    const g = byChannel.get(id) || {
+      channel_id: id,
+      title: r.data.channel || "",
+      subscribers: r.analysis?.channel_subscribers ?? null,
+      videos: [],
+    };
+    g.videos.push({
+      youtube_id: r.youtube_id,
+      title: r.data.title,
+      views: r.data.views,
+      view_ratio: r.analysis?.view_ratio ?? null,
+    });
+    byChannel.set(id, g);
+  }
+  return [...byChannel.values()]
+    .map((g) => ({
+      ...g,
+      videos: g.videos.sort(
+        (a, b) => (b.view_ratio || 0) - (a.view_ratio || 0),
+      ),
+    }))
+    .sort(
+      (a, b) => (b.videos[0].view_ratio || 0) - (a.videos[0].view_ratio || 0),
+    );
+}

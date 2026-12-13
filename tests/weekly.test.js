@@ -60,7 +60,7 @@ test("exclusion matches whole words only, skips headings, and covers Hindi scrip
   );
 });
 
-test("weekly job reads every followed channel for the last 30 days, plus keywords when set", async () => {
+test("weekly job reads every followed channel for the last 30 days, then discovers by search phrases", async () => {
   let started;
   const channels = [
     { id: "a", url: "https://youtube.com/@a", enabled: true },
@@ -83,11 +83,20 @@ test("weekly job reads every followed channel for the last 30 days, plus keyword
   };
   await startResearchJob(repo, personal, { kind: "weekly" });
   assert.equal(started.settings.kind, "weekly");
-  assert.equal(started.settings.mode, "combined");
+  assert.equal(started.settings.mode, "channels");
   assert.equal(started.settings.result_limit, 12);
-  assert.deepEqual(
-    started.tasks.map((t) => t.type),
-    ["channel", "channel", "keyword", "evaluate"],
+  // Saved keywords come first, then rotating phrases of the circles (24 searches a week).
+  assert.equal(started.settings.discovery[0], "mental toughness");
+  assert.equal(started.settings.discovery.length, 24);
+  const types = started.tasks.map((t) => t.type);
+  assert.deepEqual(types.slice(0, 2), ["channel", "channel"]);
+  assert.equal(types.filter((t) => t === "discover").length, 24);
+  assert.deepEqual(types.slice(-2), ["baselines", "evaluate"]);
+  assert.equal(
+    (Date.parse(started.settings.published_before) -
+      Date.parse(started.settings.discovery_after)) /
+      86400000,
+    14,
   );
   const days =
     (Date.parse(started.settings.published_before) -
