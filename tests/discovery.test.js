@@ -265,12 +265,15 @@ test("weekly picks: long videos and up to 3 Shorts ranked apart; a discovered ou
       ),
     ),
   ];
-  let committed;
+  let committed, cacheSince;
   await stepResearchJob(
     { history: async () => [] },
     {
       claim: async () => job([{ type: "evaluate" }]),
-      cache: async () => cache,
+      cache: async (since) => {
+        cacheSince = since;
+        return cache;
+      },
       memories: async () => [],
       profile: async () => null,
       channels: async () => [{ enabled: true, youtube_channel_id: "UCf" }],
@@ -289,6 +292,9 @@ test("weekly picks: long videos and up to 3 Shorts ranked apart; a discovered ou
   assert.equal(star.analysis.suggest_channel, true);
   const short = shown.find((i) => i.duration_seconds <= 180);
   assert.equal(short.analysis.topic.format, "short");
+  // A weekly run reads only rows refreshed in the last 26 hours, with no 2,000-row cut
+  // that could push the followed channels out (bug of 13/12/2026).
+  assert.equal(NOW - cacheSince, 26 * 3600000);
   // Base uploads are for comparison only, never candidates.
   assert.ok(!committed.items.some((i) => i.youtube_id.startsWith("base")));
 });

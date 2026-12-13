@@ -61,11 +61,16 @@ export function personalRepository(admin, userId) {
           .limit(500),
       );
     },
-    async cache() {
-      const rows = [];
-      for (let offset = 0; offset < 2000; offset += 1000) {
+    // With "since", only rows refreshed after that time (a weekly run reads thousands of
+    // uploads; a fixed 2,000-row window pushed the followed channels out, 13/12/2026).
+    async cache(since = null) {
+      const rows = [],
+        cap = since ? 10000 : 2000;
+      for (let offset = 0; offset < cap; offset += 1000) {
+        let q = query("content_research_videos");
+        if (since) q = q.gte("collected_at", new Date(since).toISOString());
         const data = check(
-          await query("content_research_videos")
+          await q
             .order("collected_at", { ascending: false })
             .order("youtube_id")
             .range(offset, offset + 999),
