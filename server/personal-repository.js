@@ -9,6 +9,8 @@ const check = ({ data, error }) => {
     );
   return data;
 };
+// Most rows one weekly step keeps in memory (about 1.4 KB each; the small server has 512 MB).
+export const CACHE_MAX = 25000;
 const single = (value) => (Array.isArray(value) ? value[0] : value);
 export function personalRepository(admin, userId) {
   const query = (table) => admin.from(table).select("*").eq("user_id", userId);
@@ -61,23 +63,41 @@ export function personalRepository(admin, userId) {
           .limit(500),
       );
     },
-    // With "since", only rows refreshed after that time (a weekly run reads thousands of
-    // uploads; a fixed 2,000-row window pushed the followed channels out, 13/12/2026).
-    async cache(since = null) {
-      const rows = [],
-        cap = since ? 10000 : 2000;
-      for (let offset = 0; offset < cap; offset += 1000) {
-        let q = query("content_research_videos");
-        if (since) q = q.gte("collected_at", new Date(since).toISOString());
-        const data = check(
-          await q
-            .order("collected_at", { ascending: false })
-            .order("youtube_id")
-            .range(offset, offset + 999),
-        );
-        rows.push(...data);
-        if (data.length < 1000) break;
-      }
+    // With "since": the weekly run's working set. Rows written by this run always come first
+    // and whole, then other fresh rows (another run of the same day) fill what room is left.
+    // History, 13/12/2026: "newest 2,000 rows", then "newest 10,000 rows", each pushed the
+    // followed channels out once a run read more than that. Never cut by recency alone, and
+    // never cut silently: "truncated" tells the caller that some fresh rows were left out.
+    async cache(since = null, runId = null) {
+      const read = async (filter, cap) => {
+        const rows = [];
+        for (let offset = 0; offset < cap; offset += 1000) {
+          const data = check(
+            await filter(query("content_research_videos"))
+              .order("collected_at", { ascending: false })
+              .order("youtube_id")
+              .range(offset, Math.min(offset + 999, cap - 1)),
+          );
+          rows.push(...data);
+          if (data.length < 1000) break;
+        }
+        return rows;
+      };
+      if (!since) return read((q) => q, 2000);
+      const from = new Date(since).toISOString(),
+        mine = runId
+          ? await read((q) => q.eq("last_run_id", runId), CACHE_MAX)
+          : [],
+        rest = await read(
+          (q) =>
+            runId
+              ? q.gte("collected_at", from).neq("last_run_id", runId)
+              : q.gte("collected_at", from),
+          Math.max(0, CACHE_MAX - mine.length) + 1,
+        ),
+        room = Math.max(0, CACHE_MAX - mine.length),
+        rows = [...mine, ...rest.slice(0, room)];
+      rows.truncated = rest.length > room;
       return rows;
     },
     async start(settings, tasks) {

@@ -53,6 +53,13 @@ export async function askJSON(
     timeout = 20000,
   },
 ) {
+  // A server step has a fixed time. When the step's AI time is nearly used up, fail fast:
+  // every caller keeps its rule-based result, so the step ends instead of timing out whole.
+  if (ai.deadline) {
+    const left = ai.deadline - Date.now();
+    if (left < 1500) throw new Error("AI_STEP_BUDGET");
+    timeout = Math.min(timeout, left);
+  }
   if (ai.provider === "claude") {
     const client = new Anthropic({
       apiKey: ai.anthropicKey,

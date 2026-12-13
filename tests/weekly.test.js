@@ -436,7 +436,8 @@ test("weekly AI reads only the videos that can be shown (at most 15), never the 
       },
     },
   );
-  // 15 evaluations out of 40 cached videos. All 40 sit at their channel's usual level (1x),
-  // so none is shown and no topic-grouping call follows.
-  assert.equal(aiCalls, 15);
+  // One call sorts all 40 titles into circles, then 15 detailed readings out of 40 cached
+  // videos. All 40 sit at their channel's usual level (1x), so none is shown and no
+  // topic-grouping call follows.
+  assert.equal(aiCalls, 16);
 });

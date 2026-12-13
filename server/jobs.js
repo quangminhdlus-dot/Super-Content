@@ -31,7 +31,15 @@ const WEEKLY_DAYS = 30,
   BASELINE_CHANNELS = 30,
   // Statistics older than this are not used for scoring (peers must be fresh too).
   FRESH_MS = 26 * 3600000,
-  BASELINE_PER_STEP = 15;
+  BASELINE_PER_STEP = 15,
+  // The fast AI sorts the titles that can reach the page (best rule score first), not the
+  // whole pool: a real week has about 1,800 candidates and only 15 are shown.
+  TRIAGE_MAX = 600,
+  // One database call accepts at most 2,000 rows (supabase/002, 003). The evaluation keeps
+  // the rows that matter (picks, suggested channels, best scores) well under that.
+  EVALUATE_COMMIT_MAX = 1500,
+  // AI time inside one server step (the step itself may take 85 seconds).
+  AI_STEP_MS = 60000;
 export async function startResearchJob(repo, personal, input = {}) {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new ResearchError("JOB_INPUT", "Dữ liệu job không hợp lệ.");
@@ -130,9 +138,11 @@ export async function stepResearchJob(
     fetcher = fetch,
     signal = AbortSignal.timeout(85000),
     now = Date.now(),
+    aiBudgetMs = AI_STEP_MS,
   } = {},
 ) {
-  const job = await personal.claim(id);
+  const stepStarted = Date.now(),
+    job = await personal.claim(id);
   if (["completed", "cancelled"].includes(job.status)) return job;
   const task = job.tasks[job.cursor],
     youtube = new YouTube(config.youtubeKey, {
@@ -292,7 +302,7 @@ export async function stepResearchJob(
     }
     if (task.type === "baselines") {
       const [cache, channels] = await Promise.all([
-          personal.cache(now - FRESH_MS),
+          personal.cache(now - FRESH_MS, job.run_id),
           personal.channels(),
         ]),
         followed = new Set(
@@ -376,7 +386,10 @@ export async function stepResearchJob(
     if (task.type !== "evaluate")
       throw new ResearchError("JOB_TASK", "Loại lô không hợp lệ.");
     const [cache, history, memories, profile, channels] = await Promise.all([
-      personal.cache(job.settings.kind === "weekly" ? now - FRESH_MS : null),
+      personal.cache(
+        job.settings.kind === "weekly" ? now - FRESH_MS : null,
+        job.run_id,
+      ),
       repo.history(),
       personal.memories(),
       personal.profile(job.criteria_version),
@@ -391,11 +404,19 @@ export async function stepResearchJob(
         collected_at: r.collected_at,
       })),
       context = scoringContext(pool, history, now),
+      // Peers are always videos of the same channel: group once instead of scanning
+      // the whole pool for every candidate.
+      byChannel = new Map(),
       followed = new Set(
         channels
           .filter((c) => c.enabled && !c.duplicate_of)
           .map((c) => c.youtube_channel_id),
       );
+    for (const v of pool) {
+      const list = byChannel.get(v.channel_id);
+      if (list) list.push(v);
+      else byChannel.set(v.channel_id, [v]);
+    }
     const queryTokens =
         normalizeText(job.settings.query).match(/[\p{L}\p{N}]+/gu) || [],
       keywordSources = new Set(
@@ -430,7 +451,7 @@ export async function stepResearchJob(
     for (const v of candidates) {
       let base = scoreVideo(
         v,
-        pool,
+        byChannel.get(v.channel_id) || [],
         history,
         job.settings.keywords,
         now,
@@ -511,7 +532,7 @@ export async function stepResearchJob(
       evaluated.sort((a, b) => b.analysis.score - a.analysis.score);
       return personal.commit(job, {
         items: [
-          ...excludedItems,
+          ...excludedItems.slice(0, EVALUATE_COMMIT_MAX),
           ...evaluated.map((v, i) => ({
             ...v,
             analysis: {
@@ -528,11 +549,22 @@ export async function stepResearchJob(
         ],
       });
     }
-    const ai = aiFrom(config, { fetcher, signal }),
+    const ai = aiFrom(config, {
+        fetcher,
+        signal,
+        deadline: stepStarted + aiBudgetMs,
+      }),
       comments = (id) => youtube.topComments(id),
       warnings = [];
-    // The fast model sorts every title into a circle first (Claude only; cheap for hundreds of titles).
-    warnings.push(...(await triageCircles(candidates, criteria, ai)));
+    if (cache.truncated)
+      warnings.push(
+        "Kho tạm có nhiều video mới hơn mức một lượt đọc được; lượt này ưu tiên video vừa đọc, một phần video của lượt khác trong ngày không được dùng để so sánh.",
+      );
+    // The fast model sorts titles into circles first, so search noise never reaches the page.
+    candidates.sort((a, b) => b.analysis.score - a.analysis.score);
+    warnings.push(
+      ...(await triageCircles(candidates.slice(0, TRIAGE_MAX), criteria, ai)),
+    );
     candidates.sort((a, b) => b.analysis.score - a.analysis.score);
     const share = criteria.content.core_share,
       isShort = (v) => videoFormat(v.duration_seconds) === "short",
@@ -573,7 +605,7 @@ export async function stepResearchJob(
       if (
         v.analysis.source_kind === "discovery" &&
         (v.analysis.view_ratio || 0) >= ADJACENT_MIN_RATIO &&
-        v.analysis.circle !== "outside"
+        ["core", "adjacent"].includes(v.analysis.circle)
       )
         v.analysis = { ...v.analysis, suggest_channel: true };
     if (weekly) {
@@ -611,16 +643,64 @@ export async function stepResearchJob(
           usd: usageCost(ai.usage),
         }),
       );
+    if (weekly) {
+      const searched = new Set(
+          pool.flatMap((v) => v.sources.filter((s) => discoverySources.has(s))),
+        ).size,
+        planned = discoverySources.size;
+      if (searched < planned)
+        warnings.push(
+          `Tìm kiếm YouTube chỉ có kết quả cho ${searched}/${planned} cụm từ của tuần (thường do hết lượt tìm kiếm trong ngày); phần khám phá kênh mới tuần này mỏng hơn bình thường.`,
+        );
+      // What this run saw, in numbers: logged on the server and kept on the picks, so a
+      // thin result can be explained from the database without guessing.
+      const report = {
+        pool: pool.length,
+        pool_truncated: Boolean(cache.truncated),
+        candidates: candidates.length + excluded.length,
+        excluded: excluded.length,
+        followed_candidates: candidates.filter(
+          (v) => v.analysis.source_kind === "followed",
+        ).length,
+        discovery_candidates: candidates.filter(
+          (v) => v.analysis.source_kind === "discovery",
+        ).length,
+        measured: candidates.filter((v) => v.analysis.view_ratio != null)
+          .length,
+        searches_with_results: searched,
+        searches_planned: planned,
+        triaged: candidates.filter(
+          (v) => v.analysis.circle_source === "ai-triage",
+        ).length,
+        ai_provider: ai.provider,
+        ai_calls: ai.usage.length,
+        picks_long: longPicks.length,
+        picks_short: shortPicks.length,
+        api_units: job.api_units + youtube.units,
+        warnings: warnings.length,
+      };
+      console.info(JSON.stringify({ event: "weekly_report", ...report }));
+      for (const v of picks)
+        v.analysis = { ...v.analysis, weekly_report: report };
+    }
     // Preserve original collection time and avoid creating a fabricated fresh statistics snapshot on a cache-only search.
-    const evaluationItems = [
-      ...excludedItems,
-      ...candidates.map((v) => ({
-        ...v,
-        analysis: { ...v.analysis, evaluation_warnings: warnings },
-        proposed: chosen.has(v.youtube_id),
-        cache_evaluation: true,
-      })),
-    ];
+    // Shown rows go first; the batch stays under the database limit however large the week is.
+    const rank = (v) =>
+        chosen.has(v.youtube_id) ? 2 : v.analysis.suggest_channel ? 1 : 0,
+      evaluationItems = [
+        ...candidates
+          .slice()
+          .sort(
+            (a, b) => rank(b) - rank(a) || b.analysis.score - a.analysis.score,
+          )
+          .map((v) => ({
+            ...v,
+            analysis: { ...v.analysis, evaluation_warnings: warnings },
+            proposed: chosen.has(v.youtube_id),
+            cache_evaluation: true,
+          })),
+        ...excludedItems,
+      ].slice(0, EVALUATE_COMMIT_MAX);
     return personal.commit(job, {
       items: evaluationItems,
       units: youtube.units,
