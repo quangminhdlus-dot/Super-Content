@@ -1,6 +1,7 @@
 // Lấy số liệu YouTube cho video trong Kho ý tưởng (chỉ đọc, dùng một lần cho phân tích thủ công).
 // Đầu vào: biến IDS (mã video, cách nhau dấu phẩy), YOUTUBE_API_KEY. Đầu ra: inbox-stats.json.
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 const KEY = process.env.YOUTUBE_API_KEY;
 const ids = (process.env.IDS || '').split(',').map(s => s.trim()).filter(Boolean);
 if (!KEY || !ids.length) { console.error('Thiếu YOUTUBE_API_KEY hoặc IDS'); process.exit(1); }
@@ -61,4 +62,6 @@ for (const v of hot) {
   v.top_comments = (j.items || []).map(t => ({ t: t.snippet.topLevelComment.snippet.textDisplay.slice(0, 300), l: t.snippet.topLevelComment.snippet.likeCount, r: t.snippet.totalReplyCount }));
 }
 writeFileSync('inbox-stats.json', JSON.stringify({ at: new Date().toISOString(), units, asked: ids.length, found: vids.length, videos: vids }, null, 1));
+console.log("DATA_B64_START");for (const p of (require_gz()).match(/.{1,8000}/g)) console.log("D:" + p);console.log("DATA_B64_END");
 console.log(`Xong: ${vids.length}/${ids.length} video, ${chIds.length} kênh, ${hot.length} video lấy bình luận, ${units} đơn vị.`);
+function require_gz() { return gzipSync(readFileSync('inbox-stats.json')).toString('base64'); }
