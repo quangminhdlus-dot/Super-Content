@@ -433,3 +433,40 @@ test("when YouTube's daily searches run out, the week goes on instead of stoppin
   assert.equal(committed.error, undefined);
   assert.deepEqual(committed.items ?? [], []);
 });
+
+test("unknown channels are read at most 30 per run, even after earlier ones become measured", async () => {
+  const fresh = new Date(NOW - 600000).toISOString();
+  const cache = Array.from({ length: 5 }, (_, i) => ({
+    data: clip(`n${i}`, `UCnew${i}`, 5, 100000 + i),
+    sources: ["Khám phá: mental toughness"],
+    collected_at: fresh,
+  }));
+  let calls = 0,
+    committed;
+  await stepResearchJob(
+    {},
+    {
+      claim: async () =>
+        job([
+          {
+            type: "baselines",
+            done: Array.from({ length: 30 }, (_, i) => `UCread${i}`),
+          },
+        ]),
+      cache: async () => cache,
+      channels: async () => [],
+      commit: async (_j, r) => (committed = r),
+    },
+    "job",
+    { youtubeKey: "test" },
+    {
+      now: NOW,
+      fetcher: async () => {
+        calls++;
+        return Response.json({ items: [] });
+      },
+    },
+  );
+  assert.equal(calls, 0);
+  assert.equal(committed.items, undefined);
+});
