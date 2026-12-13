@@ -28,7 +28,9 @@ const WEEKLY_DAYS = 30,
   // Discovery looks at the last two weeks, most viewed first, long videos only.
   DISCOVERY_DAYS = 14,
   // Unknown channels found by discovery get their recent uploads read for a fair baseline.
-  BASELINE_CHANNELS = 40,
+  BASELINE_CHANNELS = 30,
+  // Statistics older than this are not used for scoring (peers must be fresh too).
+  FRESH_MS = 26 * 3600000,
   BASELINE_PER_STEP = 15;
 export async function startResearchJob(repo, personal, input = {}) {
   if (!input || typeof input !== "object" || Array.isArray(input))
@@ -275,7 +277,7 @@ export async function stepResearchJob(
     }
     if (task.type === "baselines") {
       const [cache, channels] = await Promise.all([
-          personal.cache(),
+          personal.cache(now - FRESH_MS),
           personal.channels(),
         ]),
         followed = new Set(
@@ -314,7 +316,7 @@ export async function stepResearchJob(
       const info = await youtube.channelsInfo(batch),
         items = [];
       for (const c of info) {
-        const ids = await youtube.uploads(c, 1);
+        const ids = await youtube.uploads(c, 1, 30);
         for (const v of await youtube.details(ids))
           items.push({
             ...v,
@@ -355,7 +357,7 @@ export async function stepResearchJob(
     if (task.type !== "evaluate")
       throw new ResearchError("JOB_TASK", "Loại lô không hợp lệ.");
     const [cache, history, memories, profile, channels] = await Promise.all([
-      personal.cache(),
+      personal.cache(job.settings.kind === "weekly" ? now - FRESH_MS : null),
       repo.history(),
       personal.memories(),
       personal.profile(job.criteria_version),

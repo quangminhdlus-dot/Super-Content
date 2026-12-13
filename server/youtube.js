@@ -129,14 +129,14 @@ export class YouTube {
       uploads: c.contentDetails.relatedPlaylists.uploads,
     };
   }
-  async uploads(channel, pages = 2) {
+  async uploads(channel, pages = 2, size = 50) {
     const result = [];
     let pageToken = "";
     for (let page = 0; page < pages; page++) {
       const body = await this.get("playlistItems", {
         part: "contentDetails",
         playlistId: channel.uploads,
-        maxResults: 50,
+        maxResults: size,
         ...(pageToken ? { pageToken } : {}),
       });
       for (const item of body.items || [])
@@ -205,7 +205,7 @@ export class YouTube {
         result.push({
           youtube_id: v.id,
           title: cleanText(s.title, 300),
-          description: cleanText(s.description, 1500),
+          description: cleanText(s.description, 800),
           channel_id: s.channelId,
           category_id: s.categoryId || null,
           channel: cleanText(s.channelTitle, 200),
