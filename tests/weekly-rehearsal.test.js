@@ -1,0 +1,167 @@
+// Diễn tập lượt tuần. Each test runs the whole weekly job, first step to last, on a real
+// Postgres with this repository's SQL and a make-believe YouTube and AI at production size.
+// Why it exists (13/12/2026): five fixes in a row (PR 33 to 37) each passed small unit tests
+// and then failed at the next step of the real run, because nothing ran the whole week at
+// real size before merging. Every real failure becomes a rule here, so it cannot come back.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { appendFileSync } from "node:fs";
+import {
+  createStage,
+  runWeekly,
+  passTime,
+  formatReport,
+  REAL_SIZE,
+} from "./helpers/weekly-rehearsal.js";
+import { circleOfTitle } from "./helpers/youtube-world.js";
+import { CACHE_MAX } from "../server/personal-repository.js";
+
+const quiet = (t) => {
+  t.mock.method(console, "info", () => {});
+  t.mock.method(console, "warn", () => {});
+};
+const publish = (title, report) => {
+  const text = formatReport(title, report);
+  // On GitHub the table appears on the run's summary page; locally it is printed.
+  if (process.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + "\n\n");
+  else console.log(text);
+};
+// The rules a healthy weekly run keeps, whatever the size of the week.
+function assertHealthy(r, { followed, ai = true, shorts = true } = {}) {
+  const where = `${r.provider}, ${followed} kênh`;
+  // PR 33 (database refused half an emoji), PR 35 (searches ran out), PR 36 (endless step).
+  assert.equal(r.failure, null, `${where}: lượt tuần phải chạy xong`);
+  assert.equal(r.completed, true);
+  // Each followed channel needs at most 3 pages; unknown channels at most 2 steps.
+  assert.ok(
+    r.steps <= r.job.total + followed * 2 + 2,
+    `${where}: ${r.steps} lần gọi là quá nhiều cho ${r.job.total} bước`,
+  );
+  // Budgets: half of the 2,500 units a run may use, and YouTube's daily searches.
+  assert.ok(r.apiUnits <= 1250, `${where}: ${r.apiUnits} đơn vị API`);
+  assert.ok((r.youtubeCalls.search || 0) <= 60);
+  // PR 36: unknown channels are measured at most 30 per run.
+  assert.ok(
+    r.baselineChannels <= 30,
+    `${where}: đo ${r.baselineChannels} kênh lạ`,
+  );
+  // PR 34 and the 10,000-row cap after it: every followed video of the month is weighed.
+  assert.equal(
+    r.followedMissing,
+    0,
+    `${where}: bỏ sót video của kênh theo dõi`,
+  );
+  // The page gets a full week: 12 long videos and Shorts apart.
+  const long = r.picks.filter((p) => p.seconds > 180);
+  assert.equal(long.length, 12, `${where}: số video dài được đề xuất`);
+  assert.ok(r.picks.length - long.length <= 3);
+  if (shorts) assert.ok(r.picks.length > long.length, `${where}: thiếu Shorts`);
+  // PR 34: followed channels are on the page; the search tier still feeds the run
+  // (its videos are weighed and new channels are suggested).
+  assert.ok(
+    r.picks.some((p) => p.source === "followed"),
+    `${where}: đề xuất thiếu kênh theo dõi`,
+  );
+  assert.ok(r.runReport.discovery_candidates > 0);
+  assert.ok(r.suggested.length > 0, `${where}: không có kênh gợi ý`);
+  if (ai) {
+    // PR 37: search noise (kids songs, films, games) never reaches the page or the
+    // suggested channels, with either AI provider.
+    for (const p of [...r.picks, ...r.suggested])
+      assert.notEqual(
+        circleOfTitle(p.title),
+        "outside",
+        `${where}: rác lọt lên trang: ${p.title}`,
+      );
+    assert.ok(
+      r.picks.every((p) => p.topic),
+      `${where}: thiếu chủ đề`,
+    );
+    // AI stays affordable and inside one server step: few calls, few at a time.
+    assert.ok(r.ai.calls <= 30, `${where}: ${r.ai.calls} lần gọi AI`);
+    assert.ok(r.ai.maxRunning <= 15);
+    assert.ok(r.ai.maxTitles <= 100);
+    assert.deepEqual(r.warnings, [], `${where}: không được có cảnh báo`);
+  }
+  // The heaviest step leaves room inside the server's 85 seconds (pure computing here).
+  assert.ok(r.byType.evaluate.slowest < 20000);
+  // The run explains itself in numbers.
+  assert.equal(r.runReport.pool_truncated, false);
+  assert.equal(r.runReport.searches_planned, 24);
+}
+
+test("diễn tập, quy mô thật: hai lượt tuần trong một ngày đều chạy xong và đủ kênh theo dõi", async (t) => {
+  quiet(t);
+  const stage = await createStage(REAL_SIZE);
+  const first = await runWeekly(stage, { provider: "openai" });
+  publish("Diễn tập lượt 1: quy mô thật, OpenAI", first);
+  assertHealthy(first, REAL_SIZE);
+  assert.equal(first.runReport.searches_with_results, 24);
+  // The same day again, with YouTube's daily searches nearly used up (13/12/2026).
+  await passTime(stage, 1);
+  const second = await runWeekly(stage, {
+    provider: "openai",
+    searchQuota: 20,
+  });
+  publish("Diễn tập lượt 2: chạy lại sau 1 giờ, sắp hết lượt tìm kiếm", second);
+  assertHealthy(second, REAL_SIZE);
+  // Videos found by the first run are still fresh, so discovery is not lost.
+  assert.equal(second.runReport.searches_with_results, 24);
+});
+
+test("diễn tập, lớn hơn thật 50% với Claude: lượt tuần vẫn chạy xong khi anh theo dõi thêm kênh", async (t) => {
+  quiet(t);
+  const size = { followed: 66, unknown: 1600 },
+    stage = await createStage(size),
+    report = await runWeekly(stage, { provider: "claude" });
+  publish("Diễn tập: 66 kênh theo dõi, Claude", report);
+  assertHealthy(report, size);
+  // More candidates than one database call accepts (2,000): the batch stays bounded.
+  assert.ok(report.runReport.candidates > 2000);
+  assert.ok(report.evaluated <= 1500);
+});
+
+test("diễn tập: kho tạm đầy video của lượt khác trong ngày không đẩy kênh theo dõi ra ngoài", async (t) => {
+  quiet(t);
+  const stage = await createStage(REAL_SIZE);
+  // The state of 13/12/2026: a faulty run had read 330 unknown channels, leaving far more
+  // fresh rows than one step can hold. They belong to another run and are newer.
+  await stage.db.exec(`
+    insert into super_content.content_research_runs(id,user_id,status,started_at,completed_at)
+      values('00000000-0000-0000-0000-00000000aaaa','${stage.userId}','succeeded',now()-interval '3 hours',now()-interval '2 hours');
+    insert into super_content.content_research_videos(user_id,youtube_id,data,sources,collected_at,last_run_id)
+      select '${stage.userId}','Z'||lpad(g::text,10,'0'),
+        jsonb_build_object('youtube_id','Z'||lpad(g::text,10,'0'),'title','Video cũ '||g,'description','','channel_id','UCZ'||(g%400),'channel','Kênh cũ','published_at',now()-interval '40 days','duration_seconds',600,'views',1000,'likes',10,'comments',1,'language','en'),
+        '["Đối chiếu: Kênh cũ"]'::jsonb, now()+interval '1 hour','00000000-0000-0000-0000-00000000aaaa'
+      from generate_series(1,${CACHE_MAX + 2000}) g;`);
+  const report = await runWeekly(stage, { provider: "openai" });
+  publish("Diễn tập: kho tạm quá đầy", report);
+  assert.equal(report.failure, null);
+  assert.equal(report.followedMissing, 0);
+  assert.equal(report.picks.filter((p) => p.seconds > 180).length, 12);
+  // Nothing is dropped in silence: the run says so on the page and in its report.
+  assert.equal(report.runReport.pool_truncated, true);
+  assert.match(report.warnings.join(" "), /Kho tạm có nhiều video mới hơn/);
+});
+
+test("diễn tập: AI chậm hoặc không có khóa AI thì lượt tuần vẫn kết thúc, kèm cảnh báo rõ", async (t) => {
+  quiet(t);
+  const size = { followed: 8, unknown: 150 };
+  // Every AI answer takes longer than the AI time of the step.
+  const slow = await runWeekly(await createStage(size), {
+    provider: "openai",
+    aiDelay: 400,
+    stepOptions: { aiBudgetMs: 300 },
+  });
+  assert.equal(slow.failure, null);
+  assert.equal(slow.completed, true);
+  assert.ok(slow.picks.length > 0);
+  assert.match(slow.warnings.join(" "), /AI_TRIAGE_FAILED/);
+  assert.match(slow.warnings.join(" "), /AI_PERSONAL_FAILED/);
+  const none = await runWeekly(await createStage(size), { provider: "none" });
+  assert.equal(none.failure, null);
+  assert.equal(none.ai.calls, 0);
+  assert.ok(none.picks.length > 0);
+  assert.match(none.warnings.join(" "), /AI chưa cấu hình/);
+});
