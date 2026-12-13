@@ -1,0 +1,63 @@
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --text: #1c202c;
+  --muted: #5f6368;
+  --line: #e3e5e8;
+  --accent: #b7791f;
+  --danger: #c5221f;
+  --card: #f6f7f9;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171e;
+    --text: #eceef2;
+    --muted: #a3a8b3;
+    --line: #2c303b;
+    --accent: #f2b84b;
+    --danger: #ff8a80;
+    --card: #1d2029;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 16px;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 system-ui, "Segoe UI", sans-serif;
+  max-width: 560px;
+}
+header { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+h1 { font-size: 17px; margin: 0; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 8px; }
+.sub { margin: 0; color: var(--muted); font-size: 12px; }
+section { border-top: 1px solid var(--line); padding: 14px 0; }
+.numbers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.numbers div { background: var(--card); border-radius: 8px; padding: 8px; text-align: center; }
+.numbers b { display: block; font-size: 22px; }
+.numbers span { font-size: 12px; color: var(--muted); }
+.muted { color: var(--muted); font-size: 12.5px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+button {
+  font: inherit;
+  padding: 7px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  cursor: pointer;
+}
+button.primary { background: var(--accent); border-color: var(--accent); color: #1c202c; font-weight: 600; }
+button:disabled { opacity: 0.6; cursor: default; }
+.check { display: flex; gap: 8px; align-items: center; padding: 3px 0; }
+.field { display: grid; gap: 4px; margin: 8px 0; font-size: 13px; }
+.field input { font: inherit; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.alert { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); padding: 9px 11px; border-radius: 8px; margin: 0 0 8px; }
+.recent { margin: 0; padding-left: 18px; }
+.recent li { margin: 0 0 6px; }
+.recent a { color: var(--text); text-decoration: none; }
+.recent a:hover { text-decoration: underline; }
+.recent small { display: block; color: var(--muted); }
+.star { color: var(--accent); }
+footer { margin-top: 8px; }

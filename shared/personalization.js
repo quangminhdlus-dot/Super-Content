@@ -295,13 +295,14 @@ export function commentRate(video) {
   return (video.comments / video.views) * 1000;
 }
 const FIT = { core: 1, adjacent: 0.6, unknown: 0.3, outside: 0 };
+// "bonus" carries points outside the weighted parts (a video YouTube re-recommended to anh).
 function combine(parts) {
   const total = Object.values(SCORE_PARTS).reduce((a, b) => a + b, 0);
   return Math.round(
     (Object.entries(SCORE_PARTS).reduce((s, [k, w]) => s + parts[k] * w, 0) /
       total) *
       100,
-  );
+  ) + (Number(parts.bonus) || 0);
 }
 export function personalScore(
   video,

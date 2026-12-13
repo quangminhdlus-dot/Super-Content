@@ -62,11 +62,20 @@ export async function personalView(
   }
   if (!target.isConnected) return;
   // Suggestions are extra: a failure here never blocks the channel list.
-  let suggestions = [];
+  let suggestions = [],
+    subscriptions = [];
   try {
     suggestions = tab === "channels" ? await store.loadSuggestions(user) : [];
   } catch {
     suggestions = [];
+  }
+  try {
+    subscriptions =
+      tab === "channels" && store.loadSubscriptions
+        ? await store.loadSubscriptions(user)
+        : [];
+  } catch {
+    subscriptions = [];
   }
   let search = "",
     group = "",
@@ -132,7 +141,7 @@ export async function personalView(
       states = data.channels.map((c) => channelStatus(c)[0]),
       followed = states.filter((x) => x === "ok").length,
       waiting = states.filter((x) => x === "wait" || x === "bad").length;
-    return `<section class="panel personal-panel channels-panel"><div class="personal-heading"><div><h2>Kênh theo dõi <span class="heading-count">${data.channels.length}/500</span></h2><p class="muted channel-summary">${followed} kênh đang theo dõi${waiting ? ` · <b class="warn-text">${waiting} kênh chưa nhận diện</b>` : ""}. Mỗi Chủ nhật lượt tuần đọc video mới của các kênh đang theo dõi.</p></div><button data-personal="refresh" ${!user ? "disabled" : ""}>Cập nhật tất cả kênh</button></div><div class="add-channels"><div class="add-channels-body"><label class="field">Dán đường dẫn kênh, mỗi dòng một kênh<textarea id="bulk-channels" rows="2" placeholder="https://www.youtube.com/@tenkenh"></textarea></label><label class="field">Nhóm (không bắt buộc)<input id="bulk-group" maxlength="100" placeholder="Ví dụ: Kênh lớn"></label><button class="primary" data-personal="import">Thêm kênh</button></div></div><div class="channel-filters"><label class="field">Tìm kênh<input id="channel-search" type="search" value="${e(search)}"></label><label class="field">Nhóm<select id="channel-group-filter"><option value="">Tất cả nhóm</option>${groups.map((g) => `<option ${g === group ? "selected" : ""}>${e(g)}</option>`).join("")}</select></label></div>${suggestionsHTML()}<div id="channel-rows" class="channel-list"></div></section>`;
+    return `<section class="panel personal-panel channels-panel"><div class="personal-heading"><div><h2>Kênh theo dõi <span class="heading-count">${data.channels.length}/500</span></h2><p class="muted channel-summary">${followed} kênh đang theo dõi${waiting ? ` · <b class="warn-text">${waiting} kênh chưa nhận diện</b>` : ""}. Mỗi Chủ nhật lượt tuần đọc video mới của các kênh đang theo dõi.</p></div><button data-personal="refresh" ${!user ? "disabled" : ""}>Cập nhật tất cả kênh</button></div><div class="add-channels"><div class="add-channels-body"><label class="field">Dán đường dẫn kênh, mỗi dòng một kênh<textarea id="bulk-channels" rows="2" placeholder="https://www.youtube.com/@tenkenh"></textarea></label><label class="field">Nhóm (không bắt buộc)<input id="bulk-group" maxlength="100" placeholder="Ví dụ: Kênh lớn"></label><button class="primary" data-personal="import">Thêm kênh</button></div></div><div class="channel-filters"><label class="field">Tìm kênh<input id="channel-search" type="search" value="${e(search)}"></label><label class="field">Nhóm<select id="channel-group-filter"><option value="">Tất cả nhóm</option>${groups.map((g) => `<option ${g === group ? "selected" : ""}>${e(g)}</option>`).join("")}</select></label></div>${subscriptionsHTML()}${suggestionsHTML()}<div id="channel-rows" class="channel-list"></div></section>`;
   }
   function renderChannelRows() {
     target.querySelector("#channel-rows").innerHTML =
@@ -227,6 +236,18 @@ export async function personalView(
       '<p class="muted">Có lịch sử sau khi chạy đánh giá từ máy chủ.</p>'
     }</section>`;
   }
+  function subscriptionsHTML() {
+    if (!subscriptions.length || !store.unfollowedSubscriptions) return "";
+    let missing = [];
+    try {
+      missing = store.unfollowedSubscriptions(subscriptions, data.channels);
+    } catch {
+      missing = [];
+    }
+    if (!missing.length) return "";
+    const shown = missing.slice(0, 20);
+    return `<section class="suggest-channels subscriptions-sync" aria-label="Kênh đã đăng ký trên YouTube"><h3>Kênh anh đăng ký trên YouTube nhưng chưa theo dõi <span class="heading-count">${missing.length}</span></h3><p class="muted">Tiện ích Chrome đọc danh sách này khi anh mở trang Kênh đăng ký của YouTube (${subscriptions.length} kênh).</p><p>${shown.map((c) => `<a href="${e(c.url)}" target="_blank" rel="noopener noreferrer">${e(c.title || c.url.replace("https://www.youtube.com/", ""))}</a>`).join(" · ")}${missing.length > shown.length ? ` · và ${missing.length - shown.length} kênh khác` : ""}</p><button class="primary" data-personal="import-subscriptions">Theo dõi cả ${missing.length} kênh</button></section>`;
+  }
   function suggestionsHTML() {
     const followed = data.channels
         .map((c) => c.youtube_channel_id)
@@ -254,7 +275,7 @@ export async function personalView(
         .slice(0, 12);
     if (!list.length) return "";
     const n = (x) => Number(x).toLocaleString("vi-VN");
-    return `<section class="suggest-channels" aria-label="Kênh gợi ý theo dõi"><h3>Kênh gợi ý theo dõi <span class="heading-count">${list.length}</span></h3><p class="muted">Kênh anh chưa theo dõi, tìm được qua tìm kiếm tuần, có video vượt từ ${ADJACENT_MIN_RATIO} lần mức thường của chính kênh đó và nằm trong nhóm khán giả quan tâm.</p><ul>${list
+    return `<section class="suggest-channels" aria-label="Kênh gợi ý theo dõi"><h3>Kênh gợi ý theo dõi <span class="heading-count">${list.length}</span></h3><p class="muted">Kênh anh chưa theo dõi, tìm được qua tìm kiếm tuần hoặc trang YouTube anh lướt, có video vượt từ ${ADJACENT_MIN_RATIO} lần mức thường của chính kênh đó và nằm trong nhóm khán giả quan tâm.</p><ul>${list
       .map((g) => {
         const v = g.videos[0];
         return `<li><div><a href="https://www.youtube.com/channel/${encodeURIComponent(g.channel_id)}" target="_blank" rel="noopener noreferrer"><strong>${e(g.title)}</strong></a><small>${g.subscribers != null ? `${n(g.subscribers)} người đăng ký` : "Ẩn số người đăng ký"}</small><a class="suggest-video" href="https://www.youtube.com/watch?v=${encodeURIComponent(v.youtube_id)}" target="_blank" rel="noopener noreferrer">${e(v.title)}</a><small>${v.views != null ? `${n(v.views)} lượt xem` : ""}${v.view_ratio ? ` · <b class="ratio">×${Number(v.view_ratio).toFixed(1)}</b> mức thường của kênh` : ""}${g.videos.length > 1 ? ` · thêm ${g.videos.length - 1} video vượt trội` : ""}</small></div><div class="suggest-actions"><button class="primary" data-suggest-follow="${e(g.channel_id)}" data-suggest-title="${e(g.title)}">Theo dõi kênh này</button><button data-suggest-dismiss="${e(g.channel_id)}">Bỏ qua</button></div></li>`;
@@ -322,6 +343,13 @@ export async function personalView(
             : ""
         }`;
         await reload();
+      }
+      if (b.dataset.personal === "import-subscriptions") {
+        const added = store.unfollowedSubscriptions(subscriptions, data.channels);
+        await store.saveChannels(user, added);
+        notice = `Đã theo dõi thêm ${added.length} kênh anh đăng ký trên YouTube. Bấm "Cập nhật tất cả kênh" để nhận diện ngay, hoặc chờ lượt tuần.`;
+        await reload();
+        return;
       }
       if (b.dataset.personal === "refresh") await refreshChannels();
       if (b.dataset.retryChannel)

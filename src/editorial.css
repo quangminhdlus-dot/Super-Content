@@ -1047,3 +1047,16 @@ html[data-theme="dark"] .sidebar .nav-item.active {
   margin: 28px 0 4px;
   font-size: 1.15rem;
 }
+
+/* Video anh bấm sao trên YouTube (tiện ích Chrome). */
+.evidence .starred-tag {
+  color: var(--accent-readable);
+  font-weight: 600;
+}
+.extension-section .extension-code input {
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+}
+.subscriptions-sync p a {
+  white-space: nowrap;
+}

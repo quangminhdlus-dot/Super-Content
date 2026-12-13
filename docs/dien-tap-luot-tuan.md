@@ -28,12 +28,13 @@ Lệnh `npm run rehearse` chạy hai lượt tuần trong cùng một ngày và 
 1. Chạy xong, không bước nào dừng (PR 33, 35).
 2. Số lần gọi máy chủ có trần, không có bước nào lặp vô hạn (PR 36).
 3. Dùng không quá 1.250 đơn vị YouTube API và không quá 60 lần tìm kiếm.
-4. Đo mức thường cho tối đa 30 kênh lạ mỗi lượt (PR 36).
+4. Đo mức thường cho tối đa 30 kênh lạ từ tìm kiếm (PR 36) và tối đa 30 kênh lạ từ trang chủ YouTube (tiện ích Chrome) mỗi lượt.
 5. Mọi video 30 ngày của kênh theo dõi đều được chấm (PR 34 và trần 10.000 dòng sau đó).
 6. Trang có đủ 12 video dài, Shorts tách riêng, có video của kênh theo dõi.
 7. Rác từ tìm kiếm không lên trang và không vào Kênh gợi ý, với cả OpenAI lẫn Claude (PR 37).
 8. AI gọi không quá 30 lần mỗi lượt; AI chậm hoặc thiếu khóa thì lượt tuần vẫn kết thúc kèm cảnh báo.
-9. Lượt tuần tự báo số liệu của nó (`weekly_report`), không cắt bớt dữ liệu trong im lặng.
+9. Video từ tiện ích Chrome (`content_home_inbox`) vào vòng chấm; video anh bấm sao được AI chấm ở vòng riêng, tối đa 5 video, không chiếm chỗ 12 video dài.
+10. Lượt tuần tự báo số liệu của nó (`weekly_report`), không cắt bớt dữ liệu trong im lặng.
 
 ## Quy trình từ nay
 

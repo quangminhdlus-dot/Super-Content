@@ -9,6 +9,13 @@ import { createVoiceService, createVoiceLimiter } from "./voice.js";
 import { MAX_AUDIO_BYTES } from "../shared/voice.js";
 import { secretMatches, weeklyTick } from "./weekly.js";
 import { compareAI } from "./ai-compare.js";
+import {
+  extensionToken,
+  verifyExtensionToken,
+  parseVideos,
+  parseSubscriptions,
+  homeStore,
+} from "./extension.js";
 export function createResearchServer({
   authenticate,
   scan,
@@ -16,6 +23,7 @@ export function createResearchServer({
   voice,
   weekly = null,
   ai = null,
+  extension = null,
   allowedOrigins = [],
   version = process.env.RENDER_GIT_COMMIT || null,
 }) {
@@ -29,7 +37,11 @@ export function createResearchServer({
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(data));
     };
-    if (origin && !allowedOrigins.includes(origin))
+    // The Chrome extension calls only its own /api/extension/ routes, with its own code.
+    const fromExtension =
+      /^chrome-extension:\/\/[a-p]{32}$/.test(origin || "") &&
+      /^\/api\/extension\/(videos|subscriptions|status)$/.test(req.url || "");
+    if (origin && !fromExtension && !allowedOrigins.includes(origin))
       return reply(403, {
         code: "ORIGIN",
         error: "Nguồn truy cập không được phép.",
@@ -101,6 +113,48 @@ export function createResearchServer({
         return reply(safe.status, { code: safe.code, error: safe.message });
       }
     }
+    if (fromExtension || (!origin && /^\/api\/extension\/(videos|subscriptions|status)$/.test(req.url || ""))) {
+      if (req.method !== "POST") return reply(404, { error: "Không tìm thấy API." });
+      const userId = verifyExtensionToken(extension?.secret, req.headers.authorization);
+      if (!userId || !extension?.store)
+        return reply(401, {
+          code: "EXTENSION_AUTH",
+          error: "Mã kết nối tiện ích không đúng. Tạo mã mới trong Cài đặt của Super Content.",
+        });
+      try {
+        let bytes = 0;
+        const chunks = [];
+        for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+          bytes += chunk.length;
+          if (bytes > 262144) {
+            req.resume();
+            throw new ResearchError("BODY_LIMIT", "Yêu cầu quá lớn.", 413);
+          }
+          chunks.push(chunk);
+        }
+        let input = {};
+        try {
+          input = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+        } catch {
+          throw new ResearchError("BODY_JSON", "Dữ liệu yêu cầu không hợp lệ.");
+        }
+        const store = extension.store(userId);
+        if (req.url === "/api/extension/videos") {
+          const videos = parseVideos(input);
+          return reply(200, videos.length ? await store.recordVideos(videos) : { received: 0 });
+        }
+        if (req.url === "/api/extension/subscriptions")
+          return reply(200, { saved: await store.recordSubscriptions(parseSubscriptions(input)) });
+        return reply(200, { ok: true, ...(await store.status()) });
+      } catch (error) {
+        const safe =
+          error instanceof ResearchError
+            ? error
+            : new ResearchError("EXTENSION_FAILED", "Máy chủ chưa nhận được dữ liệu tiện ích.", 503);
+        console.warn(JSON.stringify({ event: "extension_failed", code: safe.code }));
+        return reply(safe.status, { code: safe.code, error: safe.message });
+      }
+    }
     const voiceOperation =
       req.url === "/api/voice/transcribe"
         ? "transcribe"
@@ -117,6 +171,7 @@ export function createResearchServer({
         "/api/research/scan",
         "/api/research/jobs",
         "/api/research/ai-compare",
+        "/api/extension/token",
       ].includes(req.url) &&
         !step &&
         !voiceOperation) ||
@@ -252,6 +307,10 @@ export function createResearchServer({
         }
         return;
       }
+      if (req.url === "/api/extension/token") {
+        req.resume();
+        return reply(200, { token: extensionToken(extension?.secret, user.id) });
+      }
       if (jobs) {
         const chunks = [];
         let bytes = 0;
@@ -319,6 +378,7 @@ if (
     AI_PROVIDER,
     RESEARCH_ALLOWED_ORIGINS,
     CRON_SECRET,
+    EXTENSION_SECRET,
     PORT,
   } = process.env;
   if (
@@ -441,6 +501,12 @@ if (
         claude: Boolean(ANTHROPIC_API_KEY),
       },
       weekly,
+      // Without its own secret the extension code is derived from the service key, which
+      // never leaves the server; EXTENSION_SECRET lets anh revoke codes without touching it.
+      extension: {
+        secret: EXTENSION_SECRET || SUPABASE_SERVICE_ROLE_KEY,
+        store: (userId) => homeStore(admin, userId),
+      },
       allowedOrigins: RESEARCH_ALLOWED_ORIGINS.split(",")
         .map((s) => s.trim())
         .filter(Boolean),
