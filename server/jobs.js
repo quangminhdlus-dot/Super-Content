@@ -320,13 +320,16 @@ export async function stepResearchJob(
             Math.max(found.get(v.channel_id) || 0, v.views),
           );
       }
+      // The cap counts channels already read in this run, so a channel that becomes
+      // "measured" after its uploads arrive never lets a new one take its place.
       const done = new Set(task.done || []),
+        room = Math.max(0, BASELINE_CHANNELS - done.size),
         order = [...found.entries()]
-          .filter(([id]) => (fresh.get(id) || 0) < 10)
+          .filter(([id]) => !done.has(id) && (fresh.get(id) || 0) < 10)
           .sort((a, b) => b[1] - a[1])
-          .slice(0, BASELINE_CHANNELS)
+          .slice(0, room)
           .map(([id]) => id),
-        batch = order.filter((id) => !done.has(id)).slice(0, BASELINE_PER_STEP);
+        batch = order.slice(0, BASELINE_PER_STEP);
       if (!batch.length) return personal.commit(job, { units: youtube.units });
       const info = await youtube.channelsInfo(batch),
         items = [];
@@ -342,7 +345,8 @@ export async function stepResearchJob(
           });
       }
       for (const id of batch) done.add(id);
-      const remaining = order.some((id) => !done.has(id));
+      const remaining =
+        done.size < BASELINE_CHANNELS && order.length > batch.length;
       return personal.commit(job, {
         items,
         task: { ...task, done: [...done] },
