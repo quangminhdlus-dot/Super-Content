@@ -42,6 +42,8 @@ const WEEKLY_DAYS = 30,
   // may take 85 seconds). Real run 13/12/2026: counted from the start of a step that first
   // read 18,168 rows, it was used up before the first call and no AI ran at all.
   AI_STEP_MS = 60000,
+  // Extra rounds of detailed AI reading when the first 15 do not fill the week.
+  AI_EXTRA_ROUNDS = 4,
   // Analysis fields written by the AI step; cleared before the AI step writes them again.
   AI_FIELDS = [
     "evaluation_warnings",
@@ -148,7 +150,9 @@ export async function stepResearchJob(
   config,
   {
     fetcher = fetch,
-    signal = AbortSignal.timeout(85000),
+    // Render answers a request within about 100 seconds; GitHub Actions passes more.
+    stepMs = 85000,
+    signal = AbortSignal.timeout(stepMs),
     now = Date.now(),
     aiBudgetMs = AI_STEP_MS,
   } = {},
@@ -751,14 +755,55 @@ async function aiStep(
       comments,
     })),
   );
+  // The detailed reading is stricter than the quick sort: when it puts videos outside, read
+  // the next ones until the week is full (real run 13/12/2026: 8 of 15 out, 5 long picks).
+  const read = new Set(aiPool),
+    fill = () => [
+      pickWeekly(
+        [...read].filter((v) => !isShort(v)),
+        job.settings.result_limit,
+        share,
+      ),
+      pickWeekly([...read].filter(isShort), shortLimit, share),
+    ];
+  let [longPicks, shortPicks] = fill();
+  for (
+    let round = 0;
+    round < AI_EXTRA_ROUNDS &&
+    (longPicks.length < job.settings.result_limit ||
+      shortPicks.length < shortLimit);
+    round++
+  ) {
+    candidates.sort((a, b) => b.analysis.score - a.analysis.score);
+    const wantShort = shortPicks.length < shortLimit,
+      wantLong = longPicks.length < job.settings.result_limit,
+      next = [
+        ...pickWeekly(
+          candidates.filter((v) => !read.has(v) && !isShort(v)),
+          // Read twice the gap: about half of the next titles fail the detailed reading too.
+          wantLong ? 2 * (job.settings.result_limit - longPicks.length) : 0,
+          share,
+        ),
+        ...pickWeekly(
+          candidates.filter((v) => !read.has(v) && isShort(v)),
+          wantShort ? 2 * (shortLimit - shortPicks.length) : 0,
+          share,
+        ),
+      ];
+    // One round never asks more than the first reading did at a time.
+    next.splice(aiMax);
+    if (!next.length) break;
+    for (const v of next) read.add(v);
+    warnings.push(
+      ...(await evaluatePersonalAI(next, criteria, memories, {
+        ...ai,
+        comments,
+      })),
+    );
+    [longPicks, shortPicks] = fill();
+  }
   candidates.sort((a, b) => b.analysis.score - a.analysis.score);
-  const longPicks = pickWeekly(
-      aiPool.filter((v) => !isShort(v)),
-      job.settings.result_limit,
-      share,
-    ),
-    shortPicks = pickWeekly(aiPool.filter(isShort), shortLimit, share),
-    picks = [...longPicks, ...shortPicks],
+  const picks = [...longPicks, ...shortPicks],
     chosen = new Set(picks.map((v) => v.youtube_id));
   // Unknown channels with a clear outlier in the audience's circle become "Kênh gợi ý theo dõi".
   for (const v of candidates)
@@ -807,6 +852,7 @@ async function aiStep(
     const report = {
       ...task.report,
       shortlist: candidates.length,
+      ai_read: read.size,
       triaged: candidates.filter(
         (v) => v.analysis.circle_source === "ai-triage",
       ).length,

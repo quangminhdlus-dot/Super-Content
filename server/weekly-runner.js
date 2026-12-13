@@ -7,6 +7,7 @@ import { weeklyTick } from "./weekly.js";
 // needed, then advance it until "deadline". Used by the Render endpoint (a minute per call)
 // and by GitHub Actions (scripts/weekly-run.mjs), which runs the whole week in one go.
 export function weeklyRunner(admin, config, { stepOptions = {} } = {}) {
+  // stepOptions are shared by every step: never put a ready-made signal in them.
   return async ({ force = false, deadline = Date.now() + 60000 } = {}) => {
     const owners = await admin
       .from("content_research_channels")

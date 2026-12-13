@@ -44,7 +44,10 @@ const config = {
   anthropicKey: env.ANTHROPIC_API_KEY,
   aiProvider: env.AI_PROVIDER === "claude" ? "claude" : "openai",
 };
-const run = weeklyRunner(admin, config),
+// No one-minute limit here: each step may take 5 minutes, AI 4 of them.
+const run = weeklyRunner(admin, config, {
+    stepOptions: { stepMs: 300000, aiBudgetMs: 240000 },
+  }),
   started = Date.now(),
   limit = started + 35 * 60000;
 let force = env.FORCE === "true",

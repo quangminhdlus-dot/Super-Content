@@ -80,7 +80,9 @@ function assertHealthy(r, { followed, ai = true, shorts = true } = {}) {
       `${where}: thiếu chủ đề`,
     );
     // AI stays affordable and inside one server step: few calls, few at a time.
-    assert.ok(r.ai.calls <= 30, `${where}: ${r.ai.calls} lần gọi AI`);
+    // About 6 circle sorts, one detailed reading per video (15 first, then up to 4 extra
+    // rounds when about half are put outside) and one topic grouping: at most about 50.
+    assert.ok(r.ai.calls <= 50, `${where}: ${r.ai.calls} lần gọi AI`);
     assert.ok(r.ai.maxRunning <= 15);
     assert.ok(r.ai.maxTitles <= 100);
     assert.deepEqual(r.warnings, [], `${where}: không được có cảnh báo`);

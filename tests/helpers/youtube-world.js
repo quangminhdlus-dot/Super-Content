@@ -43,6 +43,10 @@ const ADJACENT = /money|productivity|routine|health|salary/i;
 // What a careful reader would answer; the make-believe AI answers with it.
 export const circleOfTitle = (title) =>
   OUTSIDE.test(title) ? "outside" : ADJACENT.test(title) ? "adjacent" : "core";
+// The detailed reading is stricter than the quick sort of titles: about half of what the
+// quick sort kept is put outside (real run 13/12/2026: 8 of 15).
+const strictCircle = (title) =>
+  hash(`strict:${title}`) % 2 === 0 ? "outside" : circleOfTitle(title);
 // About a third of real search results were not in English and well over half were noise.
 const UNKNOWN_GENRES = [
   "kids",
@@ -291,7 +295,7 @@ export function createWorld({
     return [
       "champion_evaluation",
       {
-        circle: circleOfTitle(input.video.title),
+        circle: strictCircle(input.video.title),
         debate: "Khán giả tranh luận về cách áp dụng.",
         title_frame: "Why ___ Keeps You Stuck",
         champion_titles: ["Vì sao bạn mãi chưa thay đổi"],
