@@ -89,6 +89,35 @@ export async function saveSettings(user, settings) {
       ),
   );
 }
+// Connection code for the Chrome extension: the research server address and a code the
+// server derives for this account. One code serves every Chrome profile of the account.
+export async function extensionCode() {
+  if (!cloud || !api)
+    throw new Error("Cần đăng nhập và cấu hình máy chủ nghiên cứu.");
+  const { data, error } = await cloud.auth.getSession();
+  if (error || !data.session) throw new Error("Vui lòng đăng nhập lại.");
+  let response;
+  try {
+    response = await fetch(`${api}/api/extension/token`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${data.session.access_token}`,
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+      signal: AbortSignal.timeout(100000),
+    });
+  } catch {
+    throw new Error(
+      "Chưa kết nối được máy chủ. Máy chủ miễn phí có thể đang khởi động, thử lại sau một phút.",
+    );
+  }
+  const result = await response.json().catch(() => null);
+  if (!response.ok || typeof result?.token !== "string")
+    throw new Error(result?.error || "Chưa tạo được mã kết nối.");
+  const json = JSON.stringify({ u: api, t: result.token });
+  return `SC1.${btoa(json).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
+}
 async function jobRequest(path, body = {}) {
   if (!cloud || !api)
     throw new Error("Cần đăng nhập Supabase và cấu hình máy chủ nghiên cứu.");

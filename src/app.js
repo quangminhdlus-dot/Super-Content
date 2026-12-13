@@ -23,7 +23,8 @@ import {
 import * as db from "./storage.js";
 import { cloud, fetchVideos, saveVideo } from "./cloud.js";
 import { initResearch, showResearch, resetResearch } from "./research/ui.js";
-import { provenance } from "./research/client.js";
+import { provenance, extensionCode, apiConfigured } from "./research/client.js";
+import { extensionLastSeen } from "./research/personal-client.js";
 import { initVoice } from "./voice.js";
 import { voiceRequest } from "./voice-client.js";
 import { collapseTitleChoices, revealTitleChoices } from "./title-choices.js";
@@ -978,7 +979,7 @@ function settings() {
       )
       .join(
         "",
-      )}</div></section><section class="settings-section"><h3>Tài khoản & đồng bộ</h3><p class="muted" data-status>${e(status())}</p>${!cloud ? "<p>Chưa kết nối Supabase. Dữ liệu trải nghiệm chỉ ở trình duyệt này, chưa đồng bộ giữa các thiết bị. Xóa dữ liệu trình duyệt sẽ xóa dữ liệu cục bộ.</p>" : user ? `<p>${e(user.email)}</p><button data-action="sync">Đồng bộ lại</button><button data-action="logout">Đăng xuất</button>` : `<form id="auth-form"><label class="field">Email<input name="email" type="email" autocomplete="email" required></label><label class="field">Mật khẩu<input name="password" type="password" minlength="8" autocomplete="current-password" required></label><div class="auth-actions"><button class="primary" type="submit">Đăng nhập</button><button type="button" data-action="signup">Tạo tài khoản</button></div><p class="muted">Không gian trải nghiệm và dữ liệu tài khoản được lưu riêng.</p></form>`}<p id="auth-status" role="status"></p></section>${records
+      )}</div></section><section class="settings-section"><h3>Tài khoản & đồng bộ</h3><p class="muted" data-status>${e(status())}</p>${!cloud ? "<p>Chưa kết nối Supabase. Dữ liệu trải nghiệm chỉ ở trình duyệt này, chưa đồng bộ giữa các thiết bị. Xóa dữ liệu trình duyệt sẽ xóa dữ liệu cục bộ.</p>" : user ? `<p>${e(user.email)}</p><button data-action="sync">Đồng bộ lại</button><button data-action="logout">Đăng xuất</button>` : `<form id="auth-form"><label class="field">Email<input name="email" type="email" autocomplete="email" required></label><label class="field">Mật khẩu<input name="password" type="password" minlength="8" autocomplete="current-password" required></label><div class="auth-actions"><button class="primary" type="submit">Đăng nhập</button><button type="button" data-action="signup">Tạo tài khoản</button></div><p class="muted">Không gian trải nghiệm và dữ liệu tài khoản được lưu riêng.</p></form>`}<p id="auth-status" role="status"></p></section>${user && apiConfigured ? `<section class="settings-section extension-section"><h3>Tiện ích Chrome thu video YouTube</h3><p>Tiện ích ghi lại những video YouTube đề xuất khi anh tự lướt, rồi gửi về đây để lượt tuần chấm. Cài được ở nhiều hồ sơ Chrome, mỗi hồ sơ một tài khoản YouTube, tất cả dùng chung một mã kết nối.</p><p class="muted" data-extension-seen>Đang kiểm tra lần nhận video gần nhất…</p><button type="button" data-action="extension-code">Tạo mã kết nối</button><label class="field extension-code" hidden>Mã kết nối, dán vào ô "Mã kết nối" của tiện ích<input readonly data-extension-code></label><button type="button" data-action="extension-copy" hidden>Sao chép mã</button><p class="muted" data-extension-status role="status"></p></section>` : ""}${records
       .filter((r) => r.conflict)
       .map(
         (r) =>
@@ -994,6 +995,22 @@ function settings() {
       ev.preventDefault();
       authenticate(false);
     };
+  const seen = dialog.querySelector("[data-extension-seen]");
+  if (seen)
+    extensionLastSeen(user).then((at) => {
+      seen.textContent = extensionSeenText(at);
+    });
+}
+// The extension stays quiet when YouTube changes its pages: after 3 days without a video,
+// say so instead of failing silently.
+function extensionSeenText(at, now = Date.now()) {
+  if (at === undefined) return "Chưa đọc được hộp nhận video (cần chạy tệp SQL 008).";
+  if (!at) return "Chưa nhận video nào từ tiện ích.";
+  const days = (now - Date.parse(at)) / 86400000,
+    when = new Date(at).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
+  return days >= 3
+    ? `Cảnh báo: đã ${Math.floor(days)} ngày tiện ích chưa gửi video nào (lần cuối ${when}). Kiểm tra tiện ích còn bật, còn mã kết nối, hoặc YouTube vừa đổi giao diện.`
+    : `Lần cuối nhận video: ${when}.`;
 }
 async function authenticate(signup) {
   const f = dialog.querySelector("#auth-form");
@@ -1281,6 +1298,27 @@ document.addEventListener("click", async (ev) => {
         case "settings":
           settings();
           break;
+        case "extension-code": {
+          const status = dialog.querySelector("[data-extension-status]");
+          status.textContent = "Đang tạo mã…";
+          try {
+            const code = await extensionCode();
+            const input = dialog.querySelector("[data-extension-code]");
+            input.value = code;
+            input.closest("label").hidden = false;
+            dialog.querySelector('[data-action="extension-copy"]').hidden = false;
+            status.textContent = "Mã này dùng được cho mọi hồ sơ Chrome của anh. Đừng gửi mã cho người khác.";
+          } catch (error) {
+            status.textContent = error.message;
+          }
+          break;
+        }
+        case "extension-copy": {
+          const input = dialog.querySelector("[data-extension-code]");
+          await navigator.clipboard.writeText(input.value).catch(() => input.select());
+          dialog.querySelector("[data-extension-status]").textContent = "Đã sao chép mã kết nối.";
+          break;
+        }
         case "close":
           voice.abortInline();
           dialog.close();

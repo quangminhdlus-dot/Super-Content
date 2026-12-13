@@ -350,6 +350,31 @@ export function createWorld({
     ),
     channel,
     videoOf,
+    // What the Chrome extension sends in a week of anh scrolling YouTube: mostly unknown
+    // channels (with the same noise as search: kids songs, films, Hindi), some followed
+    // channels, uploads up to about a year old, a few videos starred by anh.
+    homeFeed(size = 600, starred = 3) {
+      const surfaces = ["home", "next", "shorts", "search"],
+        items = [];
+      for (let k = 0; k < size; k++) {
+        const h = hash(`home|${k}`),
+          c =
+            k % 5 === 4
+              ? channel("F", h % followed)
+              : channel("U", h % unknown),
+          i = (h >>> 8) % Math.min(c.total, 80);
+        items.push({
+          id: `${c.key}-v${pad(i)}`,
+          title: "",
+          channel: c.title,
+          surface: surfaces[k % 4],
+          // Two Chrome profiles, two YouTube accounts, one Super Content.
+          account: k % 3 === 0 ? "Tài khoản cá nhân" : "Tài khoản nghiên cứu",
+          starred: k < starred,
+        });
+      }
+      return items;
+    },
     // Every upload of followed channels inside the weekly window that the run should score:
     // at most 3 pages of 50 are read per channel.
     followedInWindow(days = 30) {

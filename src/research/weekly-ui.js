@@ -36,7 +36,9 @@ export function sourceKinds(videos) {
   const kinds = new Set();
   for (const v of videos)
     for (const s of v.sources || [])
-      if (s.startsWith("Khám phá")) kinds.add("Khám phá kênh mới");
+      if (s === "Anh chọn") kinds.add("Anh chọn");
+      else if (s === "Trang chủ YouTube") kinds.add("Trang chủ YouTube");
+      else if (s.startsWith("Khám phá")) kinds.add("Khám phá kênh mới");
       else if (s.startsWith("Từ khóa")) kinds.add("Từ khóa");
       else if (s.startsWith("Kênh")) kinds.add("Kênh theo dõi");
   return [...kinds];
@@ -136,7 +138,7 @@ export function weeklyHTML({
       .map((v) => {
         const r = v.analysis?.view_ratio,
           subs = v.analysis?.channel_subscribers;
-        return `<li><a href="https://www.youtube.com/watch?v=${encodeURIComponent(v.youtube_id)}" target="_blank" rel="noopener noreferrer">${e(v.data.title)}</a><small>${e(v.data.channel)}${subs != null && v.analysis?.source_kind === "discovery" ? ` (${e(Number(subs).toLocaleString("vi-VN"))} người đăng ký)` : ""} · ${views(v.data.views)} lượt xem${r ? ` · <b class="ratio">×${Number(r).toFixed(1)}</b> mức thường của kênh` : " · chưa đủ mẫu để so mức thường"}</small>${evidenceDetail(v.analysis)}</li>`;
+        return `<li><a href="https://www.youtube.com/watch?v=${encodeURIComponent(v.youtube_id)}" target="_blank" rel="noopener noreferrer">${e(v.data.title)}</a><small>${v.analysis?.starred ? '<b class="starred-tag">★ Anh chọn</b> · ' : ""}${e(v.data.channel)}${subs != null && ["discovery", "home"].includes(v.analysis?.source_kind) ? ` (${e(Number(subs).toLocaleString("vi-VN"))} người đăng ký)` : ""} · ${views(v.data.views)} lượt xem${r ? ` · <b class="ratio">×${Number(r).toFixed(1)}</b> mức thường của kênh` : " · chưa đủ mẫu để so mức thường"}</small>${evidenceDetail(v.analysis)}</li>`;
       })
       .join(
         "",

@@ -1,0 +1,62 @@
+/* Super Content – nút sao trên thẻ video YouTube. */
+.sc-star {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 50;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(15, 15, 15, 0.72);
+  color: #f2b84b;
+  font: 600 17px/28px system-ui, sans-serif;
+  text-align: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+  padding: 0;
+}
+*:hover > .sc-star,
+.sc-star:focus-visible,
+.sc-star-on {
+  opacity: 1;
+}
+.sc-star:hover {
+  background: rgba(15, 15, 15, 0.92);
+  transform: scale(1.08);
+}
+.sc-star-floating {
+  position: fixed;
+  top: auto;
+  left: auto;
+  right: 24px;
+  bottom: 24px;
+  width: 44px;
+  height: 44px;
+  font-size: 24px;
+  line-height: 44px;
+  opacity: 0.9;
+  z-index: 3000;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+.sc-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 84px;
+  z-index: 3001;
+  max-width: 480px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: #1c202c;
+  color: #fff;
+  font: 14px/1.4 system-ui, sans-serif;
+  transform: translate(-50%, 20px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s, transform 0.2s;
+}
+.sc-toast-show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
