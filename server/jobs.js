@@ -466,7 +466,7 @@ export async function stepResearchJob(
     }
     if (task.type !== "evaluate")
       throw new ResearchError("JOB_TASK", "Loại lô không hợp lệ.");
-    const [cache, history, memories, profile, channels] = await Promise.all([
+    const [cache, history, memories, profile, channels, skippedIds] = await Promise.all([
       personal.cache(
         job.settings.kind === "weekly" ? now - FRESH_MS : null,
         job.run_id,
@@ -475,7 +475,9 @@ export async function stepResearchJob(
       personal.memories(),
       personal.profile(job.criteria_version),
       personal.channels(),
+      personal.skippedVideos ? personal.skippedVideos() : [],
     ]);
+    const skipped = new Set(skippedIds);
     const criteria = profile
         ? { ...profile, content: normalizeCriteria(profile.content) }
         : { id: null, content: defaultCriteria() },
@@ -527,6 +529,7 @@ export async function stepResearchJob(
       before = job.settings.published_before + "T23:59:59.999Z";
     const candidates = pool.filter(
       (v) =>
+        !skipped.has(v.youtube_id) &&
         ((Date.parse(v.published_at) >= Date.parse(after) &&
           Date.parse(v.published_at) <= Date.parse(before) &&
           ((job.settings.mode !== "keywords" && followed.has(v.channel_id)) ||

@@ -128,6 +128,26 @@
     return { id, title: title.slice(0, 300), channel: channel.slice(0, 200) };
   }
 
+  // "Bản chép lời" khung bên phải trang xem video (khi anh bấm Phân tích video này).
+  // YouTube 2026: transcript-segment-view-model; bản cũ: ytd-transcript-segment-renderer.
+  const SEGMENT = "transcript-segment-view-model, ytd-transcript-segment-renderer";
+  function seconds(stamp) {
+    const parts = String(stamp || "").trim().split(":").map(Number);
+    if (!parts.length || parts.some((n) => !Number.isFinite(n))) return null;
+    return parts.reduce((total, n) => total * 60 + n, 0);
+  }
+  function transcript(doc) {
+    const out = [];
+    for (const seg of doc.querySelectorAll(SEGMENT)) {
+      const stamp = text(seg.querySelector('[class*="TranscriptSegmentViewModelTimestamp"], .segment-timestamp'));
+      const words = text(seg.querySelector('span[class*="ytAttributedString"], .segment-text, yt-formatted-string'));
+      const t = seconds(stamp.match(/\d+(?::\d+)+/)?.[0]);
+      if (t === null || !words) continue;
+      out.push({ t, text: words.slice(0, 600) });
+    }
+    return out;
+  }
+
   // "Kênh đăng ký" page: every channel anh subscribes to.
   function subscriptions(doc) {
     const out = [],
@@ -148,5 +168,5 @@
     return out;
   }
 
-  root.SuperContentParse = { surfaceOf, idFromHref, readCard, cards, currentShort, currentWatch, subscriptions, CARD };
+  root.SuperContentParse = { surfaceOf, idFromHref, readCard, cards, currentShort, currentWatch, subscriptions, transcript, seconds, SEGMENT, CARD };
 })(typeof window !== "undefined" ? window : globalThis);

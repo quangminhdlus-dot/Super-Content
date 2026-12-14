@@ -1,6 +1,7 @@
 // Super Content – Thu video YouTube: chạy trong trang YouTube anh đang mở.
-// Chỉ đọc những video đã hiện trên màn hình, không tự cuộn, không tự bấm, không gửi yêu cầu
-// nào tới YouTube. Video được chuyển cho phần nền của tiện ích (background.js) để gửi đi.
+// Chỉ đọc những video đã hiện trên màn hình, không tự cuộn, không gửi yêu cầu nào tới YouTube.
+// Video được chuyển cho phần nền của tiện ích (background.js) để gửi đi. Chỉ khi anh bấm
+// "Phân tích video này", tiện ích mở khung "Bản chép lời" của video đang xem để đọc, rồi đóng lại.
 (() => {
   const P = window.SuperContentParse;
   if (!P || window.__superContentStarted) return;
@@ -178,7 +179,74 @@
     }
   }
 
-  chrome.runtime.onMessage.addListener((message) => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // The panel that holds the transcript (YouTube 2026 gives it no fixed id).
+  const transcriptPanel = () =>
+    document.querySelector(P.SEGMENT)?.closest("ytd-engagement-panel-section-list-renderer") ||
+    document.querySelector('ytd-engagement-panel-section-list-renderer[target-id*="transcript"]');
+  const signature = (segs) => (segs.length ? `${segs.length}|${segs[0].text}|${segs.at(-1).text}` : "");
+  let lastRead = null;
+  // Opens the transcript panel the same way anh would (description → "Hiện bản chép lời"),
+  // reads it once it stops growing, and closes it again if it was closed before. YouTube keeps
+  // the previous video's lines in the page, so those are never taken for this video.
+  async function readTranscript(id) {
+    const before = P.transcript(document);
+    const stale = before.length && lastRead && lastRead.id !== id && lastRead.sig === signature(before) ? lastRead.sig : null;
+    const wasOpen = transcriptPanel()?.getAttribute("visibility") === "ENGAGEMENT_PANEL_VISIBILITY_EXPANDED";
+    if (before.length && !stale && wasOpen) {
+      lastRead = { id, sig: signature(before) };
+      return { segments: before, opened: false };
+    }
+    let button = document.querySelector("ytd-video-description-transcript-section-renderer button");
+    if (!button) {
+      document.querySelector("ytd-watch-metadata #description-inline-expander #expand, ytd-text-inline-expander #expand")?.click();
+      await wait(600);
+      button = document.querySelector("ytd-video-description-transcript-section-renderer button");
+    }
+    if (!button) return { segments: [], opened: false, reason: "no-button" };
+    button.click();
+    let segments = [],
+      last = -1;
+    for (let i = 0; i < 24; i++) {
+      await wait(500);
+      const now = P.transcript(document);
+      if (stale && signature(now) === stale) continue;
+      segments = now;
+      if (segments.length && segments.length === last) break;
+      last = segments.length;
+    }
+    if (!wasOpen) transcriptPanel()?.querySelector("#visibility-button button")?.click();
+    if (segments.length) lastRead = { id, sig: signature(segments) };
+    return { segments, opened: !wasOpen, reason: segments.length ? null : "empty" };
+  }
+  const current = () =>
+    surface() === "shorts" ? P.currentShort(document, location) : P.currentWatch(document, location);
+
+  chrome.runtime.onMessage.addListener((message, sender, reply) => {
+    if (message?.type === "video-info") {
+      const item = current();
+      reply(item ? { ...item, shorts: surface() === "shorts" } : null);
+      return;
+    }
+    if (message?.type === "transcript") {
+      const item = current();
+      if (!item || item.id !== message.id) {
+        reply({ error: "Trang đang mở không còn là video này. Mở lại video rồi bấm Phân tích." });
+        return;
+      }
+      if (surface() === "shorts") {
+        reply({ segments: [], reason: "shorts" });
+        return;
+      }
+      readTranscript(item.id).then(reply, () => reply({ segments: [], reason: "error" }));
+      return true;
+    }
+    if (message?.type === "seek") {
+      const video = document.querySelector("video.html5-main-video, video");
+      if (video && Number.isFinite(message.t)) video.currentTime = message.t;
+      reply({ ok: !!video });
+      return;
+    }
     if (message?.type !== "star-shortcut") return;
     const where = surface();
     const item =
