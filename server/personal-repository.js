@@ -9,8 +9,12 @@ const check = ({ data, error }) => {
     );
   return data;
 };
-// Most rows one weekly step keeps in memory (about 1.4 KB each; the small server has 512 MB).
-export const CACHE_MAX = 25000;
+// Most rows of the running job one weekly step reads (about 1.4 KB each; Render's free
+// server has 512 MB and a tenth of a CPU, and reading is the slow part of a step).
+export const CACHE_MAX = 20000;
+// Rows of other runs of the same day add peers and earlier search results; the newest
+// few are enough. Real run 13/12/2026: reading 18,168 rows took most of a step.
+export const CACHE_OTHER_MAX = 2000;
 const single = (value) => (Array.isArray(value) ? value[0] : value);
 export function personalRepository(admin, userId) {
   const query = (table) => admin.from(table).select("*").eq("user_id", userId);
@@ -82,7 +86,7 @@ export function personalRepository(admin, userId) {
     // and whole, then other fresh rows (another run of the same day) fill what room is left.
     // History, 13/12/2026: "newest 2,000 rows", then "newest 10,000 rows", each pushed the
     // followed channels out once a run read more than that. Never cut by recency alone, and
-    // never cut silently: "truncated" tells the caller that some fresh rows were left out.
+    // never cut silently: "truncated" tells the caller that rows of this run were left out.
     async cache(since = null, runId = null) {
       const read = async (filter, cap) => {
         const rows = [];
@@ -108,11 +112,27 @@ export function personalRepository(admin, userId) {
             runId
               ? q.gte("collected_at", from).neq("last_run_id", runId)
               : q.gte("collected_at", from),
-          Math.max(0, CACHE_MAX - mine.length) + 1,
+          CACHE_OTHER_MAX + 1,
         ),
-        room = Math.max(0, CACHE_MAX - mine.length),
+        room = CACHE_OTHER_MAX,
         rows = [...mine, ...rest.slice(0, room)];
-      rows.truncated = rest.length > room;
+      // Rows of other runs are capped by design; only an overflow of this run's own rows
+      // means the run could not see everything it collected.
+      rows.truncated = mine.length >= CACHE_MAX;
+      return rows;
+    },
+    // The shortlist of the AI step, by id (200 ids per request keeps the address short).
+    async videosByIds(ids) {
+      const rows = [];
+      for (let i = 0; i < ids.length; i += 200)
+        rows.push(
+          ...check(
+            await query("content_research_videos").in(
+              "youtube_id",
+              ids.slice(i, i + 200),
+            ),
+          ),
+        );
       return rows;
     },
     async start(settings, tasks) {

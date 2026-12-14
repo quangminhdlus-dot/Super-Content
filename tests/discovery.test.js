@@ -1,3 +1,4 @@
+import { evaluateTwoSteps } from "./helpers/two-steps.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -265,8 +266,8 @@ test("weekly picks: long videos and up to 3 Shorts ranked apart; a discovered ou
       ),
     ),
   ];
-  let committed, cacheSince;
-  await stepResearchJob(
+  let cacheSince;
+  const committed = await evaluateTwoSteps(
     { history: async () => [] },
     {
       claim: async () => job([{ type: "evaluate" }]),
@@ -277,9 +278,8 @@ test("weekly picks: long videos and up to 3 Shorts ranked apart; a discovered ou
       memories: async () => [],
       profile: async () => null,
       channels: async () => [{ enabled: true, youtube_channel_id: "UCf" }],
-      commit: async (_j, r) => (committed = r),
+      commit: async () => job([{ type: "evaluate" }]),
     },
-    "job",
     { youtubeKey: "test" },
     { now: NOW, fetcher: async () => Response.json({ items: [] }) },
   );

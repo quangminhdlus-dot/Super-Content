@@ -67,11 +67,22 @@ test("suggests one concise Vietnamese title from a spoken idea without adding cl
       calls.push({ url, options });
       return Response.json({
         status: "completed",
-        output: [{ content: [{ type: "output_text", text: "  “Thành công đòi hỏi nỗ lực bền bỉ”  " }] }],
+        output: [
+          {
+            content: [
+              {
+                type: "output_text",
+                text: "  “Thành công đòi hỏi nỗ lực bền bỉ”  ",
+              },
+            ],
+          },
+        ],
       });
     },
   });
-  const titleResult = await service.suggestTitle("Tôi muốn chia sẻ rằng thành công là quá trình cần nỗ lực.");
+  const titleResult = await service.suggestTitle(
+    "Tôi muốn chia sẻ rằng thành công là quá trình cần nỗ lực.",
+  );
   assert.equal(titleResult.title, "Thành công đòi hỏi nỗ lực bền bỉ");
   assert.deepEqual(titleResult.alternatives, []);
   assert.equal(titleResult.research.status, "unavailable");
@@ -84,20 +95,33 @@ test("suggests one concise Vietnamese title from a spoken idea without adding cl
 test("creates three distinct curiosity titles with formula and no invented YouTube evidence", async () => {
   const service = createVoiceService({
     key: "test-only",
-    fetcher: async () => Response.json({
-      status: "completed",
-      output: [{ content: [{ type: "output_text", text: JSON.stringify({
-        title: "Vì sao càng bận rộn, bạn càng dễ đánh mất mục tiêu?",
-        alternatives: [
-          "Cái giá thầm lặng của việc sống không có định hướng",
-          "Bạn có đang nhầm bận rộn với tiến bộ?",
+    fetcher: async () =>
+      Response.json({
+        status: "completed",
+        output: [
+          {
+            content: [
+              {
+                type: "output_text",
+                text: JSON.stringify({
+                  title: "Vì sao càng bận rộn, bạn càng dễ đánh mất mục tiêu?",
+                  alternatives: [
+                    "Cái giá thầm lặng của việc sống không có định hướng",
+                    "Bạn có đang nhầm bận rộn với tiến bộ?",
+                  ],
+                  framework: "Câu hỏi trái kỳ vọng",
+                  explanation:
+                    "Đặt hai điều tưởng đi cùng nhau vào thế đối lập.",
+                }),
+              },
+            ],
+          },
         ],
-        framework: "Câu hỏi trái kỳ vọng",
-        explanation: "Đặt hai điều tưởng đi cùng nhau vào thế đối lập.",
-      }) }] }],
-    }),
+      }),
   });
-  const result = await service.suggestTitle("Tôi muốn nói về chuyện nhiều người bận rộn mà vẫn không có mục tiêu rõ ràng.");
+  const result = await service.suggestTitle(
+    "Tôi muốn nói về chuyện nhiều người bận rộn mà vẫn không có mục tiêu rõ ràng.",
+  );
   assert.equal(result.alternatives.length, 2);
   assert.match(result.title, /^Vì sao/);
   assert.equal(result.framework, "Câu hỏi trái kỳ vọng");
@@ -106,13 +130,30 @@ test("creates three distinct curiosity titles with formula and no invented YouTu
 });
 
 test("private idea titles use the full transcript and never send a search to YouTube", async () => {
-  const input = "Tôi muốn bắt đầu bằng một ví dụ khá dài. Mục tiêu thật sự là lập lịch hỏi thăm khách hàng.";
+  const input =
+    "Tôi muốn bắt đầu bằng một ví dụ khá dài. Mục tiêu thật sự là lập lịch hỏi thăm khách hàng.";
   const calls = [];
-  const service = createVoiceService({ key: "test-only", youtubeKey: "configured", fetcher: async (url, options) => {
-    calls.push({ url, body: JSON.parse(options.body) });
-    return Response.json({ status: "completed", output: [{ content: [{ type: "output_text", text: "Lập lịch hỏi thăm khách hàng" }] }] });
-  } });
-  assert.deepEqual(await service.suggestIdeaTitle(input), { title: "Lập lịch hỏi thăm khách hàng", purpose: "idea" });
+  const service = createVoiceService({
+    key: "test-only",
+    youtubeKey: "configured",
+    fetcher: async (url, options) => {
+      calls.push({ url, body: JSON.parse(options.body) });
+      return Response.json({
+        status: "completed",
+        output: [
+          {
+            content: [
+              { type: "output_text", text: "Lập lịch hỏi thăm khách hàng" },
+            ],
+          },
+        ],
+      });
+    },
+  });
+  assert.deepEqual(await service.suggestIdeaTitle(input), {
+    title: "Lập lịch hỏi thăm khách hàng",
+    purpose: "idea",
+  });
   assert.equal(calls.length, 1);
   assert.match(calls[0].url, /\/responses$/);
   assert.equal(calls[0].body.input, input);
@@ -215,7 +256,7 @@ test("voice HTTP routes enforce CORS, verified auth and size limits before AI", 
         calls++;
         return { title: "Tiêu đề gợi ý" };
       },
-      suggestIdeaTitle: async original => {
+      suggestIdeaTitle: async (original) => {
         assert.equal(original, "Xin chào");
         calls++;
         return { title: "Tiêu đề riêng tư", purpose: "idea" };
@@ -288,7 +329,10 @@ test("voice HTTP routes enforce CORS, verified auth and size limits before AI", 
     headers: { ...headers, "content-type": "application/json" },
     body: JSON.stringify({ original: "Xin chào", purpose: "idea" }),
   });
-  assert.deepEqual(await idea.json(), { title: "Tiêu đề riêng tư", purpose: "idea" });
+  assert.deepEqual(await idea.json(), {
+    title: "Tiêu đề riêng tư",
+    purpose: "idea",
+  });
   assert.equal(
     (
       await fetch(base + "/transcribe", {

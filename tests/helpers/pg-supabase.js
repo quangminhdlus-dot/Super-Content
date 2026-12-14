@@ -7,9 +7,19 @@ const column = (name) =>
   /^\w+->>\w+$/.test(name)
     ? name.replace(/^(\w+)->>(\w+)$/, `"$1"->>'$2'`)
     : `"${name}"`;
-export function pgSupabase(db, schema = "super_content") {
+// "latency" mimics the real path (Render's small server, network, PostgREST): a fixed time
+// per request plus a time per row returned. Zero by default.
+export function pgSupabase(
+  db,
+  schema = "super_content",
+  latency = { requestMs: 0, rowMs: 0 },
+) {
   const signatures = new Map();
   const stats = { requests: 0, rows: 0, rpc: {} };
+  const wait = (rows) => {
+    const ms = latency.requestMs + rows * latency.rowMs;
+    return ms > 0 ? new Promise((done) => setTimeout(done, ms)) : null;
+  };
   class Query {
     constructor(table) {
       this.table = table;
@@ -38,6 +48,11 @@ export function pgSupabase(db, schema = "super_content") {
     }
     gte(name, value) {
       return this.filter(name, ">=", value);
+    }
+    in(name, list) {
+      this.values.push(list);
+      this.filters.push(`${column(name)} = any($${this.values.length})`);
+      return this;
     }
     order(name, { ascending = true } = {}) {
       this.orders.push(`${column(name)} ${ascending ? "asc" : "desc"}`);
@@ -71,6 +86,7 @@ export function pgSupabase(db, schema = "super_content") {
         stats.requests++;
         const rows = (await db.query(sql, this.values)).rows.map((x) => x.r);
         stats.rows += rows.length;
+        await wait(rows.length);
         if (this.mode === "many") return { data: rows, error: null };
         if (this.mode === "single" && rows.length !== 1)
           return { data: null, error: { message: "Row not found" } };
@@ -97,6 +113,7 @@ export function pgSupabase(db, schema = "super_content") {
   }
   return {
     stats,
+    latency,
     from: (table) => new Query(table),
     async rpc(name, args = {}) {
       try {
@@ -122,6 +139,7 @@ export function pgSupabase(db, schema = "super_content") {
         const call = `"${schema}"."${name}"(${parts.join(",")})`;
         stats.requests++;
         stats.rpc[name] = (stats.rpc[name] || 0) + 1;
+        await wait(0);
         if (s.returns === "void") {
           await db.query(`select ${call}`, values);
           return { data: null, error: null };

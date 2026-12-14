@@ -1,13 +1,23 @@
 # Lượt nghiên cứu tự động mỗi Chủ nhật 18:00 giờ Việt Nam (11:00 UTC).
-# Gọi máy chủ Render bằng khóa CRON_SECRET (đặt ở cả Render và secret của kho), lặp tới khi lượt tuần xong.
-# Lỗi thì GitHub gửi thư báo lượt chạy thất bại; app cũng cảnh báo khi quá 8 ngày chưa có lượt tuần.
+# Từ 13/12/2026 lượt tuần chạy ngay trên GitHub Actions, nói chuyện thẳng với Supabase
+# (không qua máy chủ Render): không bị giới hạn một phút mỗi lần gọi, và nhật ký đọc được.
+# Cần ba secret của kho: SUPABASE_SERVICE_ROLE_KEY, YOUTUBE_API_KEY, OPENAI_API_KEY
+# (thêm ANTHROPIC_API_KEY và biến AI_PROVIDER=claude khi chuyển sang Claude).
+# Secret không đến được lượt chạy của người lạ: workflow này chỉ chạy theo lịch hoặc khi
+# chủ kho bấm chạy tay, không chạy theo pull request.
 # Lưu ý: GitHub tự tắt lịch nếu kho không có hoạt động 60 ngày; bật lại ở tab Actions.
 name: Nghiên cứu tuần
 on:
   schedule:
     - cron: "0 11 * * 0"
   workflow_dispatch:
-permissions: {}
+    inputs:
+      force:
+        description: "Chạy lại dù tuần này đã chạy"
+        type: boolean
+        default: true
+permissions:
+  contents: read
 concurrency:
   group: weekly-research
   cancel-in-progress: false
@@ -16,27 +26,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - name: Chạy lượt tuần trên máy chủ
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=dev --ignore-scripts
+      - name: Chạy lượt tuần
         env:
-          API: ${{ vars.VITE_RESEARCH_API_URL }}
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
-        run: |
-          set -u
-          if [ -z "$CRON_SECRET" ]; then echo "::error::Chưa đặt secret CRON_SECRET trong kho."; exit 1; fi
-          if [ -z "$API" ]; then echo "::error::Chưa có biến VITE_RESEARCH_API_URL."; exit 1; fi
-          force=$MANUAL
-          for i in $(seq 1 40); do
-            code=$(curl -sS -m 150 -o out.json -w '%{http_code}' -X POST \
-              -H "x-cron-secret: $CRON_SECRET" -H 'content-type: application/json' \
-              -d "{\"force\":$force}" "${API%/}/api/research/weekly" || echo 000)
-            echo "Lần $i: HTTP $code $(head -c 600 out.json 2>/dev/null)"
-            if [ "$code" = 200 ]; then
-              force=false
-              if grep -q '"done":true' out.json; then echo "Lượt tuần đã xong."; exit 0; fi
-            elif [ "$code" = 401 ] || [ "$code" = 503 ] && grep -q 'WEEKLY_CONFIG\|WEEKLY_AUTH' out.json 2>/dev/null; then
-              echo "::error::Khóa CRON_SECRET trên Render và trong kho chưa khớp hoặc chưa đặt."; exit 1
-            fi
-            sleep 20
-          done
-          echo "::error::Lượt tuần chưa xong sau 40 lần gọi."; exit 1
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AI_PROVIDER: ${{ vars.AI_PROVIDER }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
+        run: node scripts/weekly-run.mjs
