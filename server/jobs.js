@@ -878,10 +878,30 @@ async function aiStep(
     shortLimit = weekly ? SHORTS_PICKS : 0,
     // AI reads the videos that would be shown (rule picks first), so every pick gets title ideas.
     aiMax = weekly ? 15 : 12,
-    longFirst = pickWeekly(
+    // Followed channels stay the core of the week: at least half of the long picks when
+    // they have enough. Unknown channels are judged by views against subscribers, which
+    // runs far higher than a channel's own median (real run 14/12/2026: 10 of 12 picks from
+    // search, none from followed channels).
+    followedMin = Math.ceil(job.settings.result_limit / 2),
+    isFollowed = (v) => v.analysis.source_kind === "followed",
+    pickLong = (list, limit) => {
+      const own = pickWeekly(
+          list.filter(isFollowed),
+          Math.min(limit, followedMin),
+          share,
+        ),
+        rest = pickWeekly(
+          list.filter((v) => !own.includes(v)),
+          limit - own.length,
+          share,
+        );
+      return [...own, ...rest].sort(
+        (a, b) => b.analysis.score - a.analysis.score,
+      );
+    },
+    longFirst = pickLong(
       long,
       Math.min(job.settings.result_limit, aiMax - shortLimit),
-      share,
     ),
     shortFirst = pickWeekly(shorts, shortLimit, share),
     // Videos anh starred on YouTube are always read by the AI and shown (at most 5).
@@ -913,10 +933,9 @@ async function aiStep(
   // the next ones until the week is full (real run 13/12/2026: 8 of 15 out, 5 long picks).
   const read = new Set([...aiPool, ...starred]),
     fill = () => [
-      pickWeekly(
+      pickLong(
         [...read].filter((v) => !isShort(v) && !starred.includes(v)),
         job.settings.result_limit,
-        share,
       ),
       pickWeekly(
         [...read].filter((v) => isShort(v) && !starred.includes(v)),
@@ -929,17 +948,26 @@ async function aiStep(
     let round = 0;
     round < AI_EXTRA_ROUNDS &&
     (longPicks.length < job.settings.result_limit ||
+      longPicks.filter(isFollowed).length < followedMin ||
       shortPicks.length < shortLimit);
     round++
   ) {
     candidates.sort((a, b) => b.analysis.score - a.analysis.score);
     const wantShort = shortPicks.length < shortLimit,
-      wantLong = longPicks.length < job.settings.result_limit,
+      longGap = job.settings.result_limit - longPicks.length,
+      followedGap = followedMin - longPicks.filter(isFollowed).length,
+      unreadLong = candidates.filter((v) => !read.has(v) && !isShort(v)),
+      // Read twice the gap: about half of the next titles fail the detailed reading too.
+      ownNext = pickWeekly(
+        unreadLong.filter(isFollowed),
+        2 * Math.max(0, followedGap),
+        share,
+      ),
       next = [
+        ...ownNext,
         ...pickWeekly(
-          candidates.filter((v) => !read.has(v) && !isShort(v)),
-          // Read twice the gap: about half of the next titles fail the detailed reading too.
-          wantLong ? 2 * (job.settings.result_limit - longPicks.length) : 0,
+          unreadLong.filter((v) => !ownNext.includes(v)),
+          2 * Math.max(0, longGap - Math.max(0, followedGap)),
           share,
         ),
         ...pickWeekly(

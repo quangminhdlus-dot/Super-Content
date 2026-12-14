@@ -73,6 +73,7 @@ export function createWorld({
   const channel = (kind, n) => {
     const key = `${kind}${pad(n)}`,
       r = (salt) => unit(`${key}:${salt}`),
+      median = Math.round(Math.exp(Math.log(2000) + r("m") * Math.log(200))),
       genre =
         kind === "F"
           ? n % 4 === 3
@@ -87,7 +88,7 @@ export function createWorld({
       uploads: `UU${key}`.padEnd(24, "x"),
       title: `${kind === "F" ? "Kênh theo dõi" : "Kênh lạ"} ${n} ${n % 9 === 0 ? "🚀" : ""}`,
       genre,
-      median: Math.round(Math.exp(Math.log(2000) + r("m") * Math.log(200))),
+      median,
       // Days between uploads: followed channels vary; channels found by search post often.
       interval: kind === "F" ? 0.3 + r("i") * 2.5 : 0.3 + r("i") * 1.2,
       total:
@@ -95,7 +96,14 @@ export function createWorld({
           ? 60 + Math.floor(r("t") * 360)
           : 20 + Math.floor(r("t") * 180),
       shorts: r("s") < 0.3 ? 0.4 : 0,
-      subscribers: n % 17 === 0 ? null : Math.round(2000 + r("u") * 40 * 20000),
+      // Followed channels are big; channels found by "most viewed" search are often small
+      // with one video far above their subscribers (real run 14/12/2026: 4 to 214 times).
+      subscribers:
+        n % 17 === 0
+          ? null
+          : kind === "F"
+            ? Math.round(2000 + r("u") * 40 * 20000)
+            : Math.round(median * (0.3 + r("u") * 3)),
     };
   };
   const channelOf = (id) => {
@@ -237,7 +245,14 @@ export function createWorld({
             r % 12 === 11
               ? channel("F", h % followed)
               : channel("U", h % unknown);
-        items.push({ id: { videoId: `${c.key}-v${pad((h >>> 8) % 6)}` } });
+        // Search is asked for the most viewed: it returns the channel's biggest recent video.
+        const best = [0, 1, 2, 3, 4, 5].reduce((a, i) =>
+          Number(video(c, i).statistics.viewCount) >
+          Number(video(c, a).statistics.viewCount)
+            ? i
+            : a,
+        );
+        items.push({ id: { videoId: `${c.key}-v${pad(best)}` } });
       }
       return json({ items });
     }

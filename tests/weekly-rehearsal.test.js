@@ -69,8 +69,9 @@ function assertHealthy(r, { followed, ai = true, shorts = true } = {}) {
   // PR 34: followed channels are on the page; the search tier still feeds the run
   // (its videos are weighed and new channels are suggested).
   assert.ok(
-    r.picks.some((p) => p.source === "followed"),
-    `${where}: đề xuất thiếu kênh theo dõi`,
+    r.picks.filter((p) => p.source === "followed" && p.seconds > 180).length >=
+      6,
+    `${where}: kênh theo dõi phải chiếm ít nhất nửa 12 video dài`,
   );
   assert.ok(r.runReport.discovery_candidates > 0);
   assert.ok(r.suggested.length > 0, `${where}: không có kênh gợi ý`);
