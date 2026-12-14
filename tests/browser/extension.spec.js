@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import { createResearchServer } from "../../server/index.js";
 import { extensionToken, homeStore } from "../../server/extension.js";
 import { createStage } from "../helpers/weekly-rehearsal.js";
+import { analyzeVideo, briefStore, decideVideo } from "../../server/video-brief.js";
+import { VIDEO, fakeYouTube, fakeAI } from "../helpers/brief-fakes.js";
 
 const EXTENSION = fileURLToPath(new URL("../../extension", import.meta.url));
 const SECRET = "bi-mat-dien-tap";
@@ -41,15 +43,47 @@ const HOME = page(`<ytd-rich-grid-renderer>
 const CHANNELS = page(`<ytd-channel-renderer><a id="main-link" href="/@HealthyGamerGG"><div id="channel-title"><yt-formatted-string id="text">HealthyGamerGG</yt-formatted-string><span>HealthyGamerGG</span></div></a></ytd-channel-renderer>
   <ytd-channel-renderer><a id="main-link" href="/@DanMartell"><div id="channel-title"><yt-formatted-string id="text">Dan Martell</yt-formatted-string></div></a></ytd-channel-renderer>`);
 
+// Trang xem video giả lập: khung "Bản chép lời" chỉ hiện khi bấm nút trong phần mô tả,
+// giống YouTube thật ngày 14/12/2026 (transcript-segment-view-model).
+const WATCH = page(`<ytd-watch-flexy><video class="html5-main-video"></video>
+  <ytd-watch-metadata><div id="title"><h1><yt-formatted-string>Failure vs Quitting</yt-formatted-string></h1></div>
+  <ytd-channel-name><a href="/@DryCreekWranglerSchool">Dry Creek Wrangler School</a></ytd-channel-name>
+  <ytd-video-description-transcript-section-renderer><button id="open-transcript">Hiện bản chép lời</button></ytd-video-description-transcript-section-renderer>
+  </ytd-watch-metadata><div id="secondary"></div></ytd-watch-flexy>
+  <script>
+    document.getElementById("open-transcript").addEventListener("click", () => {
+      const panel = document.createElement("ytd-engagement-panel-section-list-renderer");
+      panel.setAttribute("target-id", "engagement-panel-searchable-transcript");
+      panel.innerHTML = '<div id="visibility-button"><button>Đóng</button></div>';
+      document.body.append(panel);
+      panel.querySelector("button").onclick = () => panel.remove();
+      // Segments arrive a little later, like the real panel loading.
+      setTimeout(() => {
+        for (const [stamp, said] of [["0:00", "There are only two areas in the brain."], ["0:42", "Failure is an event, quitting is a decision."], ["12:05", "Get up one more time."]]) {
+          const seg = document.createElement("transcript-segment-view-model");
+          seg.innerHTML = '<div class="ytwTranscriptSegmentViewModelTimestamp">' + stamp + '</div><div>' + stamp + ' giây</div><span class="ytAttributedStringHost">' + said + '</span>';
+          panel.append(seg);
+        }
+      }, 400);
+    });
+  </script>`);
+
 test.describe("tiện ích Chrome", () => {
   test.skip(({ isMobile }) => isMobile, "Tiện ích chỉ chạy trên Chrome máy tính.");
 
   test("dán mã, lướt trang chủ, bấm sao, gửi về Super Content", async ({}, testInfo) => {
     const stage = await createStage({ followed: 1, unknown: 1, home: 0 });
+    const prompts = [];
     const server = createResearchServer({
       allowedOrigins: [],
       authenticate: async () => null,
-      extension: { secret: SECRET, store: (userId) => homeStore(stage.admin, userId) },
+      extension: {
+        secret: SECRET,
+        store: (userId) => homeStore(stage.admin, userId),
+        analyze: (userId, input) =>
+          analyzeVideo({ youtube: fakeYouTube(), ai: fakeAI(prompts), store: briefStore(stage.admin, userId), profile: null }, input),
+        decide: (userId, input) => decideVideo(briefStore(stage.admin, userId), input),
+      },
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     const api = `http://127.0.0.1:${server.address().port}`;
@@ -69,6 +103,7 @@ test.describe("tiện ích Chrome", () => {
     try {
       await context.route("https://www.youtube.com/**", (route) => {
         const url = new URL(route.request().url());
+        if (url.pathname === "/watch") return route.fulfill({ contentType: "text/html", body: WATCH });
         if (url.pathname === "/" || url.pathname === "/feed/channels")
           return route.fulfill({ contentType: "text/html", body: url.pathname === "/" ? HOME : CHANNELS });
         return route.fulfill({ status: 204, body: "" });
@@ -128,13 +163,47 @@ test.describe("tiện ích Chrome", () => {
         { url: "https://www.youtube.com/@HealthyGamerGG", title: "HealthyGamerGG" },
       ]);
 
+      // The collector is a small line at the bottom; its details open on demand.
       await panel.reload();
+      await expect(panel.locator("#collector-line")).toContainText("hôm nay 5 video");
+      await panel.click("#collector-line");
       await expect(panel.locator("#recent li").first()).toBeVisible();
       await panel.setViewportSize({ width: 420, height: 1100 });
       await panel.screenshot({ path: testInfo.outputPath("bang-ben.png"), fullPage: true });
       await yt.goto("https://www.youtube.com/");
       await yt.locator("ytd-rich-item-renderer").first().hover();
       await yt.screenshot({ path: testInfo.outputPath("nut-sao.png") });
+
+      // 5. "Phân tích video này" on the video being watched.
+      await yt.goto(`https://www.youtube.com/watch?v=${VIDEO}`);
+      const side = await context.newPage();
+      await side.setViewportSize({ width: 400, height: 1300 });
+      await side.goto(`chrome-extension://${id}/panel.html?tab=youtube`);
+      await expect(side.locator("#video-title")).toHaveText("Failure vs Quitting");
+      await expect(side.locator("#collector")).not.toHaveAttribute("open", "");
+      await side.click("#analyze");
+      await expect(side.locator("#progress")).toContainText("Đã phân tích xong");
+      expect(prompts.length).toBe(1);
+      expect(prompts[0].input).toContain("[0:42] Failure is an event");
+      expect(prompts[0].input).toContain("[12:05] Get up one more time.");
+      await expect(yt.locator("transcript-segment-view-model")).toHaveCount(0); // panel closed again
+      await expect(side.locator("#summary li")).toHaveCount(2);
+      await expect(side.locator("#debates")).toContainText("Bỏ cuộc có bao giờ là đúng không?");
+      await expect(side.locator("#video-tags")).toContainText("Lượt xem gấp 6,2 lần số người đăng ký");
+      await expect(side.locator("#fit")).toContainText("Hợp vòng lõi");
+      await side.screenshot({ path: testInfo.outputPath("phan-tich.png"), fullPage: true });
+      // A timestamp moves the video to that moment.
+      await side.locator("#summary .ts").first().click();
+      await expect.poll(() => yt.evaluate(() => document.querySelector("video").currentTime)).toBe(42);
+      await side.click("#save");
+      await expect(side.locator("#verdict-status")).toContainText("Đã lưu vào Kho ý tưởng");
+      const ideas = (await stage.db.query("select title, source_url from super_content.content_videos")).rows;
+      expect(ideas).toEqual([{ title: "Thất bại không giết bạn", source_url: `https://www.youtube.com/watch?v=${VIDEO}` }]);
+      // Coming back to the video shows the brief at once, without asking the AI again.
+      await side.reload();
+      await expect(side.locator("#summary li")).toHaveCount(2);
+      await expect(side.locator("#analyze")).toBeHidden();
+      expect(prompts.length).toBe(1);
     } finally {
       await context.close();
       server.close();

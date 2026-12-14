@@ -16,6 +16,9 @@ import {
   parseSubscriptions,
   homeStore,
 } from "./extension.js";
+import { analyzeVideo, briefStore, decideVideo } from "./video-brief.js";
+import { YouTube } from "./youtube.js";
+import { aiFrom } from "./llm.js";
 export function createResearchServer({
   authenticate,
   scan,
@@ -40,7 +43,7 @@ export function createResearchServer({
     // The Chrome extension calls only its own /api/extension/ routes, with its own code.
     const fromExtension =
       /^chrome-extension:\/\/[a-p]{32}$/.test(origin || "") &&
-      /^\/api\/extension\/(videos|subscriptions|status)$/.test(req.url || "");
+      /^\/api\/extension\/(videos|subscriptions|status|analyze|decide)$/.test(req.url || "");
     if (origin && !fromExtension && !allowedOrigins.includes(origin))
       return reply(403, {
         code: "ORIGIN",
@@ -113,7 +116,7 @@ export function createResearchServer({
         return reply(safe.status, { code: safe.code, error: safe.message });
       }
     }
-    if (fromExtension || (!origin && /^\/api\/extension\/(videos|subscriptions|status)$/.test(req.url || ""))) {
+    if (fromExtension || (!origin && /^\/api\/extension\/(videos|subscriptions|status|analyze|decide)$/.test(req.url || ""))) {
       if (req.method !== "POST") return reply(404, { error: "Không tìm thấy API." });
       const userId = verifyExtensionToken(extension?.secret, req.headers.authorization);
       if (!userId || !extension?.store)
@@ -126,7 +129,8 @@ export function createResearchServer({
         const chunks = [];
         for await (const chunk of req.iterator({ destroyOnReturn: false })) {
           bytes += chunk.length;
-          if (bytes > 262144) {
+          // A long talk's transcript can pass 256 KB; other calls stay small.
+          if (bytes > (req.url === "/api/extension/analyze" ? 1048576 : 262144)) {
             req.resume();
             throw new ResearchError("BODY_LIMIT", "Yêu cầu quá lớn.", 413);
           }
@@ -145,6 +149,14 @@ export function createResearchServer({
         }
         if (req.url === "/api/extension/subscriptions")
           return reply(200, { saved: await store.recordSubscriptions(parseSubscriptions(input)) });
+        if (req.url === "/api/extension/analyze") {
+          if (!extension.analyze) throw new ResearchError("BRIEF_CONFIG", "Máy chủ chưa bật phân tích video.", 503);
+          return reply(200, await extension.analyze(userId, input));
+        }
+        if (req.url === "/api/extension/decide") {
+          if (!extension.decide) throw new ResearchError("BRIEF_CONFIG", "Máy chủ chưa bật phân tích video.", 503);
+          return reply(200, await extension.decide(userId, input));
+        }
         return reply(200, { ok: true, ...(await store.status()) });
       } catch (error) {
         const safe =
@@ -506,6 +518,17 @@ if (
       extension: {
         secret: EXTENSION_SECRET || SUPABASE_SERVICE_ROLE_KEY,
         store: (userId) => homeStore(admin, userId),
+        analyze: async (userId, input) =>
+          analyzeVideo(
+            {
+              youtube: new YouTube(YOUTUBE_API_KEY, { budget: 10, searchBudget: 0 }),
+              ai: aiFrom(config),
+              store: briefStore(admin, userId),
+              profile: await personalRepository(admin, userId).profile().catch(() => null),
+            },
+            input,
+          ),
+        decide: (userId, input) => decideVideo(briefStore(admin, userId), input),
       },
       allowedOrigins: RESEARCH_ALLOWED_ORIGINS.split(",")
         .map((s) => s.trim())

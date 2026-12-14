@@ -19,6 +19,7 @@ const SQL_FILES = [
   "004_search_missions.sql",
   "005_super_content_schema.sql",
   "008_trang_chu_youtube.sql",
+  "009_phan_tich_video.sql",
 ];
 // Sizes read from the real database on 13/12/2026 (read-only): 44 followed channels,
 // 24 search phrases a week, 1,063 unknown channels found by search.

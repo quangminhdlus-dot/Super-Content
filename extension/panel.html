@@ -3,66 +3,106 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Super Content – Thu video YouTube</title>
+  <title>Super Content</title>
   <link rel="stylesheet" href="panel.css">
 </head>
 <body>
   <header>
-    <img src="icons/48.png" alt="" width="28" height="28">
+    <img src="icons/48.png" alt="" width="26" height="26">
     <div>
       <h1>Super Content</h1>
-      <p class="sub">Thu video YouTube đề xuất khi anh tự lướt</p>
+      <p class="sub">Phân tích video đang xem</p>
     </div>
   </header>
 
   <p id="alert" class="alert" hidden></p>
 
-  <section>
-    <h2>Hôm nay</h2>
-    <div class="numbers">
-      <div><b id="seen">0</b><span>video đã thu</span></div>
-      <div><b id="queued">0</b><span>đang chờ gửi</span></div>
-      <div><b id="starred">0</b><span>anh bấm sao</span></div>
+  <main id="analysis">
+    <div id="video" class="video" hidden>
+      <div>
+        <b id="video-title"></b>
+        <small id="video-meta"></small>
+        <div id="video-tags" class="tags"></div>
+      </div>
     </div>
-    <p id="status" class="muted"></p>
-    <div class="row">
-      <button id="flush" type="button">Gửi ngay</button>
-      <button id="pause" type="button">Tạm dừng thu</button>
+    <p id="empty" class="empty">Mở một video trên YouTube, rồi bấm <b>Phân tích video này</b> để xem nội dung chính và những điểm khán giả tranh luận nhiều nhất.</p>
+    <button id="analyze" type="button" class="primary big" hidden>Phân tích video này</button>
+    <p id="progress" class="muted" role="status"></p>
+    <div id="result" hidden>
+      <section class="block">
+        <h3>Nội dung chính</h3>
+        <ol id="summary" class="summary"></ol>
+      </section>
+      <section class="block">
+        <h3>Khán giả tranh luận về gì</h3>
+        <div id="debates"></div>
+      </section>
+      <section class="block">
+        <h3>Gợi ý cho Champion</h3>
+        <p id="fit" class="fit"></p>
+        <p id="angle"></p>
+        <ul id="titles"></ul>
+      </section>
+      <div class="verdict">
+        <button id="save" type="button" class="primary">Lưu vào Kho ý tưởng</button>
+        <button id="skip" type="button">Không đáng làm</button>
+      </div>
+      <p id="verdict-status" class="muted" role="status"></p>
+      <p id="sources" class="muted"></p>
+      <button id="again" type="button" class="link">Phân tích lại</button>
     </div>
-  </section>
+  </main>
 
-  <section>
-    <h2>Nơi thu</h2>
-    <label class="check"><input type="checkbox" data-surface="home"> Trang chủ</label>
-    <label class="check"><input type="checkbox" data-surface="next"> Cột "Tiếp theo" khi xem video</label>
-    <label class="check"><input type="checkbox" data-surface="shorts"> Shorts</label>
-    <label class="check"><input type="checkbox" data-surface="search"> Trang kết quả tìm kiếm</label>
-    <label class="check"><input type="checkbox" data-surface="subs"> Trang "Kênh đăng ký" (video mới của kênh đã đăng ký)</label>
-    <p class="muted">Bấm ☆ ở góc thẻ video, hoặc Alt+Shift+S, để lưu một video anh thấy hay. Video anh bấm sao luôn được chấm.</p>
-  </section>
+  <details id="collector" class="collector">
+    <summary id="collector-line">Thu video ngầm</summary>
 
-  <section>
-    <h2>Video vừa thu</h2>
-    <ol id="recent" class="recent"></ol>
-  </section>
+    <section>
+      <h2>Hôm nay</h2>
+      <div class="numbers">
+        <div><b id="seen">0</b><span>video đã thu</span></div>
+        <div><b id="queued">0</b><span>đang chờ gửi</span></div>
+        <div><b id="starred">0</b><span>anh bấm sao</span></div>
+      </div>
+      <p id="status" class="muted"></p>
+      <div class="row">
+        <button id="flush" type="button">Gửi ngay</button>
+        <button id="pause" type="button">Tạm dừng thu</button>
+      </div>
+    </section>
 
-  <section>
-    <h2>Kết nối</h2>
-    <label class="field">Mã kết nối
-      <input id="code" type="password" autocomplete="off" placeholder="Dán mã bắt đầu bằng SC1.">
-    </label>
-    <button id="save-code" type="button" class="primary">Lưu mã kết nối</button>
-    <label class="field">Tên tài khoản này
-      <input id="account" maxlength="40" placeholder="Ví dụ: Tài khoản nghiên cứu">
-    </label>
-    <button id="save-account" type="button">Lưu tên</button>
-    <p class="muted">Cài tiện ích ở mỗi hồ sơ Chrome anh dùng YouTube, dán cùng một mã, đặt tên khác nhau để biết video đến từ tài khoản nào.</p>
-    <button id="check" type="button">Kiểm tra kết nối</button>
-    <p id="connection" class="muted"></p>
-    <p class="muted">Lấy mã kết nối: mở Super Content, bấm biểu tượng Cài đặt, mục "Tiện ích Chrome thu video YouTube", bấm "Tạo mã kết nối".</p>
-  </section>
+    <section>
+      <h2>Nơi thu</h2>
+      <label class="check"><input type="checkbox" data-surface="home"> Trang chủ</label>
+      <label class="check"><input type="checkbox" data-surface="next"> Cột "Tiếp theo" khi xem video</label>
+      <label class="check"><input type="checkbox" data-surface="shorts"> Shorts</label>
+      <label class="check"><input type="checkbox" data-surface="search"> Trang kết quả tìm kiếm</label>
+      <label class="check"><input type="checkbox" data-surface="subs"> Trang "Kênh đăng ký" (video mới của kênh đã đăng ký)</label>
+      <p class="muted">Bấm ☆ ở góc thẻ video, hoặc Alt+Shift+S, để lưu một video anh thấy hay. Video anh bấm sao luôn được chấm.</p>
+    </section>
 
-  <footer class="muted" id="version"></footer>
+    <section>
+      <h2>Video vừa thu</h2>
+      <ol id="recent" class="recent"></ol>
+    </section>
+
+    <section>
+      <h2>Kết nối</h2>
+      <label class="field">Mã kết nối
+        <input id="code" type="password" autocomplete="off" placeholder="Dán mã bắt đầu bằng SC1.">
+      </label>
+      <button id="save-code" type="button" class="primary">Lưu mã kết nối</button>
+      <label class="field">Tên tài khoản này
+        <input id="account" maxlength="40" placeholder="Ví dụ: Tài khoản nghiên cứu">
+      </label>
+      <button id="save-account" type="button">Lưu tên</button>
+      <p class="muted">Cài tiện ích ở mỗi hồ sơ Chrome anh dùng YouTube, dán cùng một mã, đặt tên khác nhau để biết video đến từ tài khoản nào.</p>
+      <button id="check" type="button">Kiểm tra kết nối</button>
+      <p id="connection" class="muted"></p>
+      <p class="muted">Lấy mã kết nối: mở Super Content, bấm biểu tượng Cài đặt, mục "Tiện ích Chrome thu video YouTube", bấm "Tạo mã kết nối".</p>
+    </section>
+
+    <footer class="muted" id="version"></footer>
+  </details>
   <script src="panel.js"></script>
 </body>
 </html>
