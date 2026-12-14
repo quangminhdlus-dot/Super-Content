@@ -28,13 +28,14 @@ Lệnh `npm run rehearse` chạy hai lượt tuần trong cùng một ngày và 
 1. Chạy xong, không bước nào dừng (PR 33, 35).
 2. Số lần gọi máy chủ có trần, không có bước nào lặp vô hạn (PR 36).
 3. Dùng không quá 1.250 đơn vị YouTube API và không quá 60 lần tìm kiếm.
-4. Không còn bước đọc video cũ của kênh lạ (bỏ từ 13/12/2026, sau PR 34 và 36). Kênh lạ được chấm bằng lượt xem so với số người đăng ký, đọc cùng lúc với tìm kiếm.
+4. Không còn bước đọc video cũ của kênh lạ (bỏ từ 13/12/2026, sau PR 34 và 36). Kênh lạ từ tìm kiếm và từ trang chủ YouTube (tiện ích Chrome) được chấm bằng lượt xem so với số người đăng ký, đọc cùng lúc với video.
 5. Mọi video 30 ngày của kênh theo dõi đều được chấm (PR 34 và trần 10.000 dòng sau đó).
 6. Trang có đủ 12 video dài, Shorts tách riêng, có video của kênh theo dõi.
 7. Rác từ tìm kiếm không lên trang và không vào Kênh gợi ý, với cả OpenAI lẫn Claude (PR 37).
-8. AI gọi không quá 30 lần mỗi lượt; AI chậm hoặc thiếu khóa thì lượt tuần vẫn kết thúc kèm cảnh báo.
-9. Lượt tuần tự báo số liệu của nó (`weekly_report`), không cắt bớt dữ liệu trong im lặng.
-10. Khi máy chủ đọc kho chậm như Render thật, AI vẫn có đủ thời gian của nó: phần chấm theo quy tắc và phần AI là hai bước riêng (lượt thật 13/12/2026 trên bản 04b1ce8: 0 lần gọi AI vì phần đọc 18.168 dòng đã dùng hết thời gian của bước). Diễn tập mô phỏng độ chậm bằng `latency` trong `runWeekly`.
+8. AI gọi không quá khoảng 50 lần mỗi lượt (đọc thêm khi AI đọc kỹ loại nhiều); AI chậm hoặc thiếu khóa thì lượt tuần vẫn kết thúc kèm cảnh báo.
+9. Video từ tiện ích Chrome (`content_home_inbox`) vào vòng chấm; video anh bấm sao được AI chấm ở vòng riêng, tối đa 5 video, không chiếm chỗ 12 video dài.
+10. Lượt tuần tự báo số liệu của nó (`weekly_report`), không cắt bớt dữ liệu trong im lặng.
+11. Khi máy chủ đọc kho chậm như Render thật, AI vẫn có đủ thời gian của nó: phần chấm theo quy tắc và phần AI là hai bước riêng (lượt thật 13/12/2026 trên bản 04b1ce8: 0 lần gọi AI vì phần đọc 18.168 dòng đã dùng hết thời gian của bước). Diễn tập mô phỏng độ chậm bằng `latency` trong `runWeekly`.
 
 ## Quy trình từ nay
 

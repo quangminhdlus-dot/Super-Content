@@ -52,7 +52,20 @@ const WEEKLY_DAYS = 30,
     "weekly_run",
     "weekly_at",
     "weekly_report",
-  ];
+  ],
+  // Videos anh saw on YouTube (Chrome extension, supabase/008): the last week of sightings,
+  // read in steps of 300 (6 YouTube units each), at most 1,000 per run.
+  HOME_DAYS = 7,
+  HOME_MAX = 1000,
+  HOME_PER_STEP = 300,
+  // Recommendations are often a few months old; the rule is "the last 12 months".
+  HOME_MAX_AGE_DAYS = 365,
+  // Unknown channels from anh's own pages get their own baseline room, apart from search.
+  HOME_BASELINE_CHANNELS = 30,
+  // Starred videos are always read by the AI and shown, up to this many a run.
+  STARRED_MAX = 5;
+export const HOME_SOURCE = "Trang chủ YouTube",
+  STARRED_SOURCE = "Anh chọn";
 export async function startResearchJob(repo, personal, input = {}) {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new ResearchError("JOB_INPUT", "Dữ liệu job không hợp lệ.");
@@ -120,6 +133,7 @@ export async function startResearchJob(repo, personal, input = {}) {
     settings.discovery_after = new Date(today - DISCOVERY_DAYS * 86400000)
       .toISOString()
       .slice(0, 10);
+    settings.home_after = new Date(today - HOME_DAYS * 86400000).toISOString();
   }
   const tasks = [];
   if (kind === "refresh" || weekly)
@@ -131,6 +145,7 @@ export async function startResearchJob(repo, personal, input = {}) {
         page_token: null,
         watermark: c.last_video_at,
       });
+  if (weekly) tasks.push({ type: "home", offset: 0 });
   if (kind === "research" && settings.mode !== "channels")
     for (const keyword of settings.keywords)
       tasks.push({ type: "keyword", keyword });
@@ -325,6 +340,51 @@ export async function stepResearchJob(
         units: youtube.units,
       });
     }
+    if (task.type === "home") {
+      // Ids come from anh's own YouTube pages; numbers come from the official API only.
+      const rows = await personal.homeInbox(
+          job.settings.home_after || now - HOME_DAYS * 86400000,
+          HOME_MAX,
+        ),
+        part = rows.slice(task.offset, task.offset + HOME_PER_STEP);
+      if (!part.length) return personal.commit(job, { units: youtube.units });
+      const meta = new Map(part.map((r) => [r.youtube_id, r])),
+        videos = await youtube.details(part.map((r) => r.youtube_id)),
+        next = task.offset + HOME_PER_STEP,
+        // Unknown channels from anh's pages are judged like search channels: views against
+        // subscribers (1 unit per 50 channels), no reading of their uploads.
+        subscribers = new Map();
+      try {
+        for (const c of await youtube.channelsInfo([
+          ...new Set(videos.map((v) => v.channel_id)),
+        ]))
+          subscribers.set(c.id, c.subscribers);
+      } catch (error) {
+        if (!(error instanceof ResearchError)) throw error;
+      }
+      return personal.commit(job, {
+        items: videos.map((v) => {
+          const r = meta.get(v.youtube_id);
+          return {
+            ...v,
+            channel_subscribers: subscribers.get(v.channel_id) ?? null,
+            home: {
+              seen_count: r.seen_count,
+              seen_days: r.seen_days,
+              starred: r.starred,
+              surfaces: r.surfaces,
+              accounts: r.accounts || [],
+            },
+            sources: r.starred ? [HOME_SOURCE, STARRED_SOURCE] : [HOME_SOURCE],
+            analysis: {},
+            proposed: false,
+          };
+        }),
+        task: { ...task, offset: next },
+        done: next >= rows.length,
+        units: youtube.units,
+      });
+    }
     if (task.type === "baselines") {
       const [cache, channels] = await Promise.all([
           personal.cache(now - FRESH_MS, job.run_id),
@@ -339,11 +399,27 @@ export async function stepResearchJob(
           (job.settings.discovery || []).map((q) => `Khám phá: ${q}`),
         ),
         fresh = new Map(),
-        found = new Map();
+        found = new Map(),
+        homeFound = new Map();
       for (const r of cache) {
         const v = r.data;
         if (now - Date.parse(r.collected_at) <= 86400000)
           fresh.set(v.channel_id, (fresh.get(v.channel_id) || 0) + 1);
+        // Channels anh met on his own pages: starred first, then the most re-recommended.
+        if (
+          !followed.has(v.channel_id) &&
+          (r.sources || []).includes(HOME_SOURCE) &&
+          looksEnglish(v)
+        )
+          homeFound.set(
+            v.channel_id,
+            Math.max(
+              homeFound.get(v.channel_id) || 0,
+              (v.home?.starred ? 1e13 : 0) +
+                (v.home?.seen_days || 0) * 1e10 +
+                (v.views || 0),
+            ),
+          );
         if (
           !followed.has(v.channel_id) &&
           (r.sources || []).some((s) => queries.has(s)) &&
@@ -358,13 +434,31 @@ export async function stepResearchJob(
       // The cap counts channels already read in this run, so a channel that becomes
       // "measured" after its uploads arrive never lets a new one take its place.
       const done = new Set(task.done || []),
-        room = Math.max(0, BASELINE_CHANNELS - done.size),
-        order = [...found.entries()]
-          .filter(([id]) => !done.has(id) && (fresh.get(id) || 0) < 10)
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, room)
-          .map(([id]) => id),
-        batch = order.slice(0, BASELINE_PER_STEP);
+        doneHome = new Set(task.done_home || []),
+        pending = (map, skip = new Set()) =>
+          [...map.entries()]
+            .filter(
+              ([id]) =>
+                !done.has(id) &&
+                !doneHome.has(id) &&
+                !skip.has(id) &&
+                (fresh.get(id) || 0) < 10,
+            )
+            .sort((a, b) => b[1] - a[1])
+            .map(([id]) => id),
+        homeOrder = pending(homeFound).slice(
+          0,
+          Math.max(0, HOME_BASELINE_CHANNELS - doneHome.size),
+        ),
+        // A channel found both ways is read once; beyond the home room it can still be
+        // measured as a search channel.
+        searchOrder = pending(found, new Set(homeOrder)).slice(
+          0,
+          Math.max(0, BASELINE_CHANNELS - done.size),
+        ),
+        order = [...homeOrder, ...searchOrder],
+        batch = order.slice(0, BASELINE_PER_STEP),
+        homeBatch = new Set(homeOrder);
       if (!batch.length) return personal.commit(job, { units: youtube.units });
       const info = await youtube.channelsInfo(batch),
         items = [];
@@ -379,12 +473,11 @@ export async function stepResearchJob(
             proposed: false,
           });
       }
-      for (const id of batch) done.add(id);
-      const remaining =
-        done.size < BASELINE_CHANNELS && order.length > batch.length;
+      for (const id of batch) (homeBatch.has(id) ? doneHome : done).add(id);
+      const remaining = order.length > batch.length;
       return personal.commit(job, {
         items,
-        task: { ...task, done: [...done] },
+        task: { ...task, done: [...done], done_home: [...doneHome] },
         done: !remaining,
         units: youtube.units,
       });
@@ -462,6 +555,14 @@ export async function stepResearchJob(
         !followed.has(v.channel_id) &&
         v.sources.some((s) => discoverySources.has(s)) &&
         looksEnglish(v),
+      // From anh's own YouTube pages: English (Vietnamese and other languages are left out),
+      // no music, up to 12 months old. Starred videos pass whatever their language.
+      fromHome = (v) =>
+        v.sources.includes(HOME_SOURCE) &&
+        (v.home?.starred ||
+          (looksEnglish(v) &&
+            v.category_id !== "10" &&
+            now - Date.parse(v.published_at) <= HOME_MAX_AGE_DAYS * 86400000)),
       subscribers = new Map(
         pool
           .filter((v) => v.channel_subscribers != null)
@@ -471,12 +572,13 @@ export async function stepResearchJob(
       before = job.settings.published_before + "T23:59:59.999Z";
     const candidates = pool.filter(
       (v) =>
-        Date.parse(v.published_at) >= Date.parse(after) &&
-        Date.parse(v.published_at) <= Date.parse(before) &&
-        ((job.settings.mode !== "keywords" && followed.has(v.channel_id)) ||
-          (job.settings.mode !== "channels" &&
-            v.sources.some((s) => keywordSources.has(s))) ||
-          discovered(v)) &&
+        ((Date.parse(v.published_at) >= Date.parse(after) &&
+          Date.parse(v.published_at) <= Date.parse(before) &&
+          ((job.settings.mode !== "keywords" && followed.has(v.channel_id)) ||
+            (job.settings.mode !== "channels" &&
+              v.sources.some((s) => keywordSources.has(s))) ||
+            discovered(v))) ||
+          fromHome(v)) &&
         queryTokens.every((t) =>
           normalizeText(`${v.title} ${v.description}`).includes(t),
         ),
@@ -524,9 +626,29 @@ export async function stepResearchJob(
           ],
         };
       }
+      const fit = personalScore(v, base, criteria.content, memories),
+        // YouTube recommending the same video on several days, or to several of anh's
+        // accounts, is a signal of its own.
+        homeBonus = v.home
+          ? Math.min(10, Math.max(0, (v.home.seen_days || 1) - 1) * 3) +
+            ((v.home.accounts || []).length >= 2 ? 5 : 0)
+          : 0;
       v.analysis = {
-        ...personalScore(v, base, criteria.content, memories),
-        source_kind: followed.has(v.channel_id) ? "followed" : "discovery",
+        ...fit,
+        components: { ...fit.components, bonus: homeBonus },
+        score: fit.score + homeBonus,
+        ...(v.home
+          ? {
+              home: v.home,
+              home_bonus: homeBonus,
+              starred: v.home.starred === true,
+            }
+          : {}),
+        source_kind: followed.has(v.channel_id)
+          ? "followed"
+          : v.sources.includes(HOME_SOURCE)
+            ? "home"
+            : "discovery",
         channel_subscribers: subscribers.get(v.channel_id) ?? null,
         market_score: marketScore(base, v),
         criteria_version: criteria.id,
@@ -634,6 +756,11 @@ export async function stepResearchJob(
         discovery_candidates: candidates.filter(
           (v) => v.analysis.source_kind === "discovery",
         ).length,
+        home_seen: pool.filter((v) => v.sources.includes(HOME_SOURCE)).length,
+        home_candidates: candidates.filter(
+          (v) => v.analysis.source_kind === "home",
+        ).length,
+        starred: candidates.filter((v) => v.analysis.starred).length,
         measured: candidates.filter((v) => v.analysis.view_ratio != null)
           .length,
         searches_with_results: searched,
@@ -644,7 +771,11 @@ export async function stepResearchJob(
     // then reads only the shortlist: the titles that can reach the page.
     return personal.commit(job, {
       items: [
-        ...candidates.map((v) => ({
+        // Starred videos first, so the database limit never cuts them off.
+        ...[
+          ...candidates.filter((v) => v.analysis.starred),
+          ...candidates.filter((v) => !v.analysis.starred),
+        ].map((v) => ({
           ...v,
           analysis: { ...v.analysis, evaluation_warnings: warnings },
           proposed: false,
@@ -655,7 +786,16 @@ export async function stepResearchJob(
       task: {
         ...task,
         phase: "ai",
-        ids: candidates.slice(0, TRIAGE_MAX).map((v) => v.youtube_id),
+        // Starred videos are always read, even when their rule score is low.
+        ids: [
+          ...new Set([
+            ...candidates
+              .filter((v) => v.analysis.starred)
+              .slice(0, STARRED_MAX)
+              .map((v) => v.youtube_id),
+            ...candidates.slice(0, TRIAGE_MAX).map((v) => v.youtube_id),
+          ]),
+        ],
         warnings,
         report,
       },
@@ -744,11 +884,25 @@ async function aiStep(
       share,
     ),
     shortFirst = pickWeekly(shorts, shortLimit, share),
+    // Videos anh starred on YouTube are always read by the AI and shown (at most 5).
+    starred = weekly
+      ? candidates.filter((v) => v.analysis.starred).slice(0, STARRED_MAX)
+      : [],
     aiPool = [
       ...longFirst,
       ...shortFirst,
       ...long.filter((v) => !longFirst.includes(v)),
-    ].slice(0, aiMax);
+    ]
+      .filter((v) => !starred.includes(v))
+      .slice(0, aiMax);
+  // Starred videos get their own small AI round first, so the week keeps its 15.
+  if (starred.length)
+    warnings.push(
+      ...(await evaluatePersonalAI(starred, criteria, memories, {
+        ...ai,
+        comments,
+      })),
+    );
   warnings.push(
     ...(await evaluatePersonalAI(aiPool, criteria, memories, {
       ...ai,
@@ -757,14 +911,18 @@ async function aiStep(
   );
   // The detailed reading is stricter than the quick sort: when it puts videos outside, read
   // the next ones until the week is full (real run 13/12/2026: 8 of 15 out, 5 long picks).
-  const read = new Set(aiPool),
+  const read = new Set([...aiPool, ...starred]),
     fill = () => [
       pickWeekly(
-        [...read].filter((v) => !isShort(v)),
+        [...read].filter((v) => !isShort(v) && !starred.includes(v)),
         job.settings.result_limit,
         share,
       ),
-      pickWeekly([...read].filter(isShort), shortLimit, share),
+      pickWeekly(
+        [...read].filter((v) => isShort(v) && !starred.includes(v)),
+        shortLimit,
+        share,
+      ),
     ];
   let [longPicks, shortPicks] = fill();
   for (
@@ -803,12 +961,15 @@ async function aiStep(
     [longPicks, shortPicks] = fill();
   }
   candidates.sort((a, b) => b.analysis.score - a.analysis.score);
+  for (const v of starred)
+    if (v.analysis.circle !== "outside")
+      (isShort(v) ? shortPicks : longPicks).push(v);
   const picks = [...longPicks, ...shortPicks],
     chosen = new Set(picks.map((v) => v.youtube_id));
   // Unknown channels with a clear outlier in the audience's circle become "Kênh gợi ý theo dõi".
   for (const v of candidates)
     if (
-      v.analysis.source_kind === "discovery" &&
+      ["discovery", "home"].includes(v.analysis.source_kind) &&
       (v.analysis.view_ratio || 0) >= ADJACENT_MIN_RATIO &&
       ["core", "adjacent"].includes(v.analysis.circle)
     )

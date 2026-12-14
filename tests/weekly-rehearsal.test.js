@@ -34,18 +34,20 @@ function assertHealthy(r, { followed, ai = true, shorts = true } = {}) {
   // PR 33 (database refused half an emoji), PR 35 (searches ran out), PR 36 (endless step).
   assert.equal(r.failure, null, `${where}: lượt tuần phải chạy xong`);
   assert.equal(r.completed, true);
-  // Each followed channel needs at most 3 pages; unknown channels at most 2 steps.
+  // Each followed channel needs at most 3 pages; unknown channels at most 4 steps; videos
+  // from the Chrome extension at most 4 steps.
   assert.ok(
-    r.steps <= r.job.total + followed * 2 + 2,
+    r.steps <= r.job.total + followed * 2 + 8,
     `${where}: ${r.steps} lần gọi là quá nhiều cho ${r.job.total} bước`,
   );
   // Budgets: half of the 2,500 units a run may use, and YouTube's daily searches.
   assert.ok(r.apiUnits <= 1250, `${where}: ${r.apiUnits} đơn vị API`);
   assert.ok((r.youtubeCalls.search || 0) <= 60);
-  // PR 36: unknown channels are measured at most 30 per run.
+  // PR 36: unknown channels are measured at most 30 per run from search, and at most 30
+  // from anh's own YouTube pages (Chrome extension).
   assert.ok(
-    r.baselineChannels <= 30,
-    `${where}: đo ${r.baselineChannels} kênh lạ`,
+    r.baselineSearch <= 30 && r.baselineHome <= 30,
+    `${where}: đo ${r.baselineSearch} + ${r.baselineHome} kênh lạ`,
   );
   // PR 34 and the 10,000-row cap after it: every followed video of the month is weighed.
   assert.equal(
@@ -54,10 +56,16 @@ function assertHealthy(r, { followed, ai = true, shorts = true } = {}) {
     `${where}: bỏ sót video của kênh theo dõi`,
   );
   // The page gets a full week: 12 long videos and Shorts apart.
-  const long = r.picks.filter((p) => p.seconds > 180);
+  // Videos anh starred come on top of the week (at most 5) and never as noise.
+  const own = r.picks.filter((p) => !p.starred),
+    long = own.filter((p) => p.seconds > 180);
   assert.equal(long.length, 12, `${where}: số video dài được đề xuất`);
-  assert.ok(r.picks.length - long.length <= 3);
-  if (shorts) assert.ok(r.picks.length > long.length, `${where}: thiếu Shorts`);
+  assert.ok(own.length - long.length <= 3);
+  assert.ok(r.picks.length - own.length <= 5);
+  if (shorts) assert.ok(own.length > long.length, `${where}: thiếu Shorts`);
+  // The extension's videos reach the run: numbers read, weighed like any other source.
+  assert.ok(r.runReport.home_seen > 0, `${where}: không có video từ tiện ích`);
+  assert.ok(r.runReport.home_candidates > 0);
   // PR 34: followed channels are on the page; the search tier still feeds the run
   // (its videos are weighed and new channels are suggested).
   assert.ok(
@@ -142,7 +150,10 @@ test("diễn tập: kho tạm đầy video của lượt khác trong ngày khôn
   publish("Diễn tập: kho tạm quá đầy", report);
   assert.equal(report.failure, null);
   assert.equal(report.followedMissing, 0);
-  assert.equal(report.picks.filter((p) => p.seconds > 180).length, 12);
+  assert.equal(
+    report.picks.filter((p) => p.seconds > 180 && !p.starred).length,
+    12,
+  );
   // The other run's rows are read only up to a small, fixed number.
   assert.equal(report.runReport.pool_truncated, false);
   assert.ok(

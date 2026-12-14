@@ -49,6 +49,21 @@ export function personalRepository(admin, userId) {
           .limit(150),
       ).map((row) => row.youtube_id);
     },
+    // Videos the Chrome extension saw on anh's YouTube pages (supabase/008). Starred and
+    // often re-recommended first. Before 008 is applied the weekly run simply has none.
+    async homeInbox(since, limit = 1000) {
+      const { data, error } = await query("content_home_inbox")
+        .gte("last_seen", new Date(since).toISOString())
+        .order("starred", { ascending: false })
+        .order("seen_days", { ascending: false })
+        .order("last_seen", { ascending: false })
+        .limit(limit);
+      if (error) {
+        console.warn(JSON.stringify({ event: "home_inbox_unavailable" }));
+        return [];
+      }
+      return data || [];
+    },
     async profile(id = undefined) {
       if (id === null) return null;
       if (id === undefined) {

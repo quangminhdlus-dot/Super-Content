@@ -288,6 +288,37 @@ export async function loadSuggestions(user, now = Date.now()) {
   else rows = (await local(user)).suggestions || [];
   return suggestionGroups(rows);
 }
+// Channels anh subscribes to on YouTube, read by the Chrome extension when anh opens the
+// "Kênh đăng ký" page (supabase/008). Before 008 or the extension: an empty list.
+export async function loadSubscriptions(user) {
+  if (!cloud || !user) return [];
+  const { data, error } = await cloud
+    .from("content_home_subscriptions")
+    .select("url,title,seen_at")
+    .eq("user_id", user.id)
+    .limit(2000);
+  return error ? [] : data || [];
+}
+// Subscriptions that are not followed yet, ready for saveChannels.
+export function unfollowedSubscriptions(subscriptions, channels) {
+  const titles = new Map(subscriptions.map((s) => [s.url, s.title]));
+  return importChannels(
+    subscriptions.map((s) => s.url).join("\n"),
+    channels,
+    "Kênh đã đăng ký",
+  ).added.map((c) => ({ ...c, title: titles.get(c.url) || c.title || "" }));
+}
+// When did the Chrome extension last send a video? (supabase/008)
+export async function extensionLastSeen(user) {
+  if (!cloud || !user) return null;
+  const { data, error } = await cloud
+    .from("content_home_inbox")
+    .select("last_seen")
+    .eq("user_id", user.id)
+    .order("last_seen", { ascending: false })
+    .limit(1);
+  return error ? undefined : data?.[0]?.last_seen || null;
+}
 export function suggestionGroups(rows, followed = [], dismissed = []) {
   const skip = new Set([...followed, ...dismissed]),
     byChannel = new Map();
