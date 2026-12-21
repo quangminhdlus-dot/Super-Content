@@ -30,6 +30,8 @@ import { voiceRequest } from "./voice-client.js";
 import { collapseTitleChoices, revealTitleChoices } from "./title-choices.js";
 import { parseReferenceLinks, referenceKind, addReferenceLinks, removeReferenceLink } from "./reference-links.js";
 import { mergeCloudVideo, sameVideoContent } from "./sync-merge.js";
+import { imageStore, imageFiles, toPng } from "./idea-images.js";
+import { ideaPlainText, ideaHtml } from "./idea-copy.js";
 const app = document.querySelector("#app"),
   dialog = document.querySelector("#dialog");
 const paths = {
@@ -54,6 +56,8 @@ const paths = {
   mic: "M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z M5 11a7 7 0 0 0 14 0 M12 18v4 M8 22h8",
   external: "M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.7 1.7 M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.7-1.7",
   document: "M6 2h8l4 4v16H6z M14 2v5h5 M9 12h6 M9 16h6",
+  copy: "M9 9h11v11H9z M5 15H4V4h11v1",
+  image: "M3 5h18v14H3z M3 16l5-5 4 4 3-3 6 6 M15.5 9.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0",
 };
 const icon = (n) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[n] || paths.script}"/></svg>`;
@@ -112,6 +116,8 @@ const voice = initVoice({
     if (saved && !saved.title) void suggestNewIdeaTitle(id, saved.notes);
   },
 });
+let editorImages = { id: null, store: null, items: [], loading: false, error: "" },
+  pendingImages = [];
 let user = null,
   scope = "demo",
   records = [],
@@ -263,6 +269,12 @@ function render() {
   else if (editing) {
     bindEditor();
     showProvenance();
+    if (editorImages.id === editing && editorImages.store) renderEditorImages();
+    else void loadEditorImages();
+  }
+  if (!editing && editorImages.store) {
+    editorImages.store.release();
+    editorImages = { id: null, store: null, items: [], loading: false, error: "" };
   }
   renderSelection();
   updateStatus();
@@ -390,6 +402,11 @@ async function batch(action) {
     return;
   busy();
   try {
+    if (action === "purge") {
+      const store = imageStore(scope, user);
+      for (const id of ids)
+        void store.list(id).then((items) => Promise.all(items.map((x) => store.remove(id, x.name)))).catch(() => {});
+    }
     for (const id of ids)
       await enqueue(id, (v) =>
         action === "archive"
@@ -475,6 +492,10 @@ function addModal() {
       '<input id="new-idea-title" name="title" type="text" autofocus placeholder="Nhập tiêu đề (có thể để trống)"></label>',
       '<label class="field" for="new-idea-content">Nội dung ý tưởng',
       '<textarea id="new-idea-content" name="content" rows="7" aria-label="Nội dung ý tưởng" placeholder="Viết ý tưởng hoặc bấm biểu tượng micro để ghi âm…"></textarea></label>',
+      '<div class="idea-images new-idea-images"><div class="idea-images-head"><span>Ảnh đính kèm</span>',
+      '<button type="button" data-action="image-pick">', icon("image"), ' Thêm ảnh</button></div>',
+      '<p class="idea-images-hint">Dán ảnh bằng Ctrl+V, kéo thả, hoặc bấm Thêm ảnh.</p>',
+      '<div class="idea-images-grid" id="new-idea-images"></div></div>',
       '<p class="muted">Có thể chỉ nhập nội dung; AI sẽ thử gợi ý tiêu đề khi lưu.</p>',
       '<div class="dialog-footer"><button type="button" data-action="close">Hủy</button><button class="primary" type="submit">Lưu ý tưởng ',
       icon("plus"),
@@ -487,6 +508,9 @@ function addModal() {
     ].join(""),
   });
 
+  pendingImages.forEach((x) => URL.revokeObjectURL(x.url));
+  pendingImages = [];
+  renderPendingImages();
   dialog.querySelector("#add-form").onsubmit = async (ev) => {
     ev.preventDefault();
     // Preserve the currently visible interim words before saving the new idea.
@@ -494,7 +518,7 @@ function addModal() {
     const form = ev.currentTarget;
     const title = form.elements.title.value.trim();
     const content = form.elements.content.value.trim();
-    if (!title && !content) {
+    if (!title && !content && !pendingImages.length) {
       form.elements.content.focus();
       toast("Hãy nhập tiêu đề hoặc nội dung ý tưởng.");
       return;
@@ -506,7 +530,9 @@ function addModal() {
     const video = { ...createVideo(title, user?.id), notes: content };
     try {
       await enqueue(video.id, () => video);
+      const attach = pendingImages.splice(0);
       dialog.close();
+      if (attach.length) void attachPendingImages(video.id, attach);
       view = "ideas";
       editing = null;
       render();
@@ -774,9 +800,184 @@ function editorHTML() {
   const primaryField = isIdea ? "notes" : "script";
   const primaryId = isIdea ? "idea-content" : "script";
   const primaryText = v[primaryField] || "";
-  return `<section class="editor"><div class="editor-top"><button data-action="back">${icon("back")} Danh sách</button><span id="save-state" role="status">Đã lưu trên thiết bị</span></div><div class="editor-heading"><span class="eyebrow">${e(LABELS[STAGES.indexOf(displayStage(v.stage))])}</span><label class="sr-only" for="video-title">Tiêu đề video</label><input class="title-input" id="video-title" data-field="title" value="${e(v.title)}" placeholder="Tiêu đề (có thể để trống để AI gợi ý)">${isIdea ? '<div class="title-ai-tools"><button type="button" data-action="suggest-title">Nghiên cứu & gợi ý 3 tiêu đề</button><small id="title-suggestion-status" role="status"></small></div><div id="title-suggestions" class="title-suggestions" aria-live="polite"></div>' : ""}${isIdea && !primaryText.trim() && v.title.trim().length > 110 ? '<button type="button" data-action="move-title-to-content">Chuyển phần ghi nhầm ở tiêu đề xuống nội dung</button>' : ""}</div><div class="editor-grid"><div class="script-panel panel"><div class="script-toolbar"><h2>${isIdea ? "Nội dung ý tưởng" : "Nội dung kịch bản"}</h2>${isIdea ? "" : '<button type="button" data-action="script-bold" aria-label="In đậm đoạn đã chọn"><strong>B</strong></button>'}<span id="word-count">${primaryText.trim() ? primaryText.trim().split(/\s+/).length : 0} từ</span></div>${isIdea ? "" : '<div class="prompter-actions"><button class="primary" type="button" data-action="record-prompter">Quay với Prompter</button><button type="button" data-action="read-prompter">Nhắc chữ không camera</button></div>'}<div class="${isIdea ? "idea-writing-area" : "script-writing-area"}"><textarea id="${primaryId}" data-field="${primaryField}" placeholder="${isIdea ? "Nói hoặc viết toàn bộ ý tưởng ở đây. Chạm micro góc dưới để đọc thành chữ…" : "Bắt đầu câu chuyện của bạn…"}" aria-label="${isIdea ? "Nội dung ý tưởng" : "Nội dung kịch bản"}">
-${e(primaryText)}</textarea>${isIdea ? `<div class="idea-next-row"><button class="primary idea-next-stage" type="button" data-action="idea-to-script">Chuyển sang Kịch bản ${icon("arrow")}</button></div>` : ""}</div></div><aside class="details panel"><h2>Thông tin</h2>${referenceEditor(v.source_url)}${isIdea ? (v.script?.trim() ? field("Kịch bản đã soạn", "script", v.script, "textarea") : "") : field("Ghi chú ý tưởng", "notes", v.notes, "textarea")}<details class="details-expand" ${v.postproduction_notes?.trim() ? "open" : ""}><summary>Ghi chú hậu kỳ</summary>${field("", "postproduction_notes", v.postproduction_notes, "textarea")}</details><small class="details-created">Ngày tạo: ${date(v.created_at)}</small></aside></div></section>`;
+  return `<section class="editor"><div class="editor-top"><button data-action="back">${icon("back")} Danh sách</button><span id="save-state" role="status">Đã lưu trên thiết bị</span></div><div class="editor-heading"><span class="eyebrow">${e(LABELS[STAGES.indexOf(displayStage(v.stage))])}</span><label class="sr-only" for="video-title">Tiêu đề video</label><input class="title-input" id="video-title" data-field="title" value="${e(v.title)}" placeholder="Tiêu đề (có thể để trống để AI gợi ý)">${isIdea ? '<div class="title-ai-tools"><button type="button" data-action="suggest-title">Nghiên cứu & gợi ý 3 tiêu đề</button><small id="title-suggestion-status" role="status"></small></div><div id="title-suggestions" class="title-suggestions" aria-live="polite"></div>' : ""}${isIdea && !primaryText.trim() && v.title.trim().length > 110 ? '<button type="button" data-action="move-title-to-content">Chuyển phần ghi nhầm ở tiêu đề xuống nội dung</button>' : ""}</div><div class="editor-grid"><div class="script-panel panel"><div class="script-toolbar"><h2>${isIdea ? "Nội dung ý tưởng" : "Nội dung kịch bản"}</h2>${isIdea ? "" : '<button type="button" data-action="script-bold" aria-label="In đậm đoạn đã chọn"><strong>B</strong></button>'}<span id="word-count">${primaryText.trim() ? primaryText.trim().split(/\s+/).length : 0} từ</span><button type="button" class="copy-all" data-action="copy-all" title="Sao chép tiêu đề, nội dung, nguồn và ảnh của mục này">${icon("copy")} Sao chép toàn bộ</button></div>${isIdea ? "" : '<div class="prompter-actions"><button class="primary" type="button" data-action="record-prompter">Quay với Prompter</button><button type="button" data-action="read-prompter">Nhắc chữ không camera</button></div>'}<div class="${isIdea ? "idea-writing-area" : "script-writing-area"}"><textarea id="${primaryId}" data-field="${primaryField}" placeholder="${isIdea ? "Nói hoặc viết toàn bộ ý tưởng ở đây. Chạm micro góc dưới để đọc thành chữ…" : "Bắt đầu câu chuyện của bạn…"}" aria-label="${isIdea ? "Nội dung ý tưởng" : "Nội dung kịch bản"}">
+${e(primaryText)}</textarea>${isIdea ? `<div class="idea-next-row"><button class="primary idea-next-stage" type="button" data-action="idea-to-script">Chuyển sang Kịch bản ${icon("arrow")}</button></div>` : ""}</div>${imagesSection()}</div><aside class="details panel"><h2>Thông tin</h2>${referenceEditor(v.source_url)}${isIdea ? (v.script?.trim() ? field("Kịch bản đã soạn", "script", v.script, "textarea") : "") : field("Ghi chú ý tưởng", "notes", v.notes, "textarea")}<details class="details-expand" ${v.postproduction_notes?.trim() ? "open" : ""}><summary>Ghi chú hậu kỳ</summary>${field("", "postproduction_notes", v.postproduction_notes, "textarea")}</details><small class="details-created">Ngày tạo: ${date(v.created_at)}</small></aside></div></section>`;
 }
+// ---------- Ảnh đính kèm và sao chép toàn bộ ----------
+function imagesSection() {
+  return `<section class="idea-images" aria-label="Ảnh đính kèm"><div class="idea-images-head"><span>Ảnh đính kèm</span><button type="button" data-action="image-pick">${icon("image")} Thêm ảnh</button></div><p class="idea-images-hint">Dán ảnh bằng Ctrl+V ở bất kỳ đâu trong trang này, hoặc kéo thả ảnh vào đây.</p><div class="idea-images-grid" id="editor-images"></div><small class="idea-images-status" id="editor-images-status" role="status"></small></section>`;
+}
+function imageTile(item, index, pending = false) {
+  return `<figure class="idea-image"><a href="${e(item.url)}" target="_blank" rel="noopener" title="Mở ảnh cỡ thật"><img src="${e(item.url)}" alt="Ảnh đính kèm ${index + 1}" loading="lazy"></a><figcaption>${pending ? "" : `<button type="button" data-action="image-copy" data-image="${index}">Chép ảnh</button>`}<button type="button" data-action="${pending ? "pending-image-remove" : "image-remove"}" data-image="${index}" aria-label="Xóa ảnh ${index + 1}">Xóa</button></figcaption></figure>`;
+}
+function renderEditorImages() {
+  const grid = document.querySelector("#editor-images");
+  if (!grid) return;
+  const { items, loading, error } = editorImages;
+  grid.innerHTML = items.map((x, i) => imageTile(x, i)).join("");
+  const status = document.querySelector("#editor-images-status");
+  status.textContent = error || (loading ? "Đang tải ảnh…" : items.length ? `${items.length} ảnh` : "");
+}
+async function loadEditorImages() {
+  const id = editing;
+  if (editorImages.id !== id || !editorImages.store) {
+    editorImages.store?.release();
+    editorImages = { id, store: imageStore(scope, user), items: [], loading: true, error: "" };
+  } else editorImages.loading = true;
+  renderEditorImages();
+  try {
+    const items = await editorImages.store.list(id);
+    if (editorImages.id !== id) return;
+    editorImages.items = items;
+    editorImages.error = "";
+  } catch {
+    if (editorImages.id !== id) return;
+    editorImages.error = user
+      ? "Chưa tải được ảnh. Nếu đây là lần đầu dùng ảnh, cần chạy tệp supabase/010_anh_y_tuong.sql."
+      : "Chưa tải được ảnh trên thiết bị này.";
+  }
+  editorImages.loading = false;
+  renderEditorImages();
+}
+async function addEditorImages(files) {
+  const id = editing;
+  if (!id || !files.length) return;
+  const store = editorImages.store || imageStore(scope, user);
+  const status = document.querySelector("#editor-images-status");
+  if (status) status.textContent = `Đang lưu ${files.length} ảnh…`;
+  let failed = 0;
+  for (const file of files) {
+    try {
+      await store.add(id, file);
+    } catch {
+      failed++;
+    }
+  }
+  if (editing === id) await loadEditorImages();
+  toast(failed ? `Không lưu được ${failed} ảnh. Hãy thử lại.` : `Đã thêm ${files.length} ảnh`);
+}
+function renderPendingImages() {
+  const grid = dialog.querySelector("#new-idea-images");
+  if (grid) grid.innerHTML = pendingImages.map((x, i) => imageTile(x, i, true)).join("");
+}
+function addPendingImages(files) {
+  for (const file of files) pendingImages.push({ file, url: URL.createObjectURL(file) });
+  renderPendingImages();
+}
+async function attachPendingImages(id, list) {
+  const store = imageStore(scope, user);
+  let failed = 0;
+  for (const x of list) {
+    try {
+      await store.add(id, x.file);
+    } catch {
+      failed++;
+    }
+    URL.revokeObjectURL(x.url);
+  }
+  if (failed) toast(`Ý tưởng đã lưu, nhưng ${failed} ảnh chưa lưu được. Mở ý tưởng và dán lại ảnh.`);
+  if (editing === id) await loadEditorImages();
+}
+const blobToDataUrl = (blob) =>
+  new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+async function copyAll(button) {
+  await writeChain;
+  const v = videos().find((x) => x.id === editing);
+  if (!v) return;
+  const items = editorImages.id === v.id ? editorImages.items : [];
+  const text = ideaPlainText(v, items.length);
+  if (!text) return toast("Mục này chưa có nội dung để sao chép.");
+  let done = false;
+  try {
+    const urls = [];
+    for (const item of items) {
+      try {
+        urls.push(await blobToDataUrl(await editorImages.store.blob(v.id, item)));
+      } catch {}
+    }
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        "text/plain": new Blob([text], { type: "text/plain" }),
+        "text/html": new Blob([ideaHtml(text, urls)], { type: "text/html" }),
+      }),
+    ]);
+    done = true;
+  } catch {
+    try {
+      await navigator.clipboard.writeText(text);
+      done = true;
+    } catch {}
+  }
+  if (!done) return toast("Trình duyệt không cho chép. Hãy chọn nội dung và bấm Ctrl+C.");
+  const label = button.innerHTML;
+  button.innerHTML = `${icon("check")} Đã sao chép`;
+  setTimeout(() => button.isConnected && (button.innerHTML = label), 2000);
+  toast(items.length ? `Đã sao chép toàn bộ, kèm ${items.length} ảnh khi dán vào Word, Google Docs` : "Đã sao chép toàn bộ nội dung");
+}
+async function copyImage(index) {
+  const item = editorImages.items[index];
+  if (!item) return;
+  try {
+    const png = await toPng(await editorImages.store.blob(editorImages.id, item));
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+    toast("Đã chép ảnh, dán được vào ChatGPT, Claude, Zalo");
+  } catch {
+    toast("Trình duyệt không cho chép ảnh. Hãy mở ảnh rồi bấm chuột phải để chép.");
+  }
+}
+async function removeImage(index) {
+  const item = editorImages.items[index];
+  if (!item || !confirm("Xóa ảnh này khỏi ý tưởng?")) return;
+  try {
+    await editorImages.store.remove(editorImages.id, item.name);
+    await loadEditorImages();
+    toast("Đã xóa ảnh");
+  } catch {
+    toast("Không xóa được ảnh. Hãy thử lại.");
+  }
+}
+function pickImages(target) {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "image/*";
+  input.multiple = true;
+  input.onchange = () => {
+    const files = imageFiles(input.files);
+    if (target === "dialog") addPendingImages(files);
+    else void addEditorImages(files);
+  };
+  input.click();
+}
+function imageTarget() {
+  if (dialog.open) return dialog.querySelector("#new-idea-images") ? "dialog" : null;
+  return editing && document.querySelector("#editor-images") ? "editor" : null;
+}
+document.addEventListener("paste", (ev) => {
+  const target = imageTarget();
+  if (!target) return;
+  const files = imageFiles(ev.clipboardData?.files?.length ? ev.clipboardData.files : ev.clipboardData?.items);
+  if (!files.length) return;
+  if (!ev.clipboardData.getData("text/plain")) ev.preventDefault();
+  if (target === "dialog") addPendingImages(files);
+  else void addEditorImages(files);
+});
+document.addEventListener("dragover", (ev) => {
+  if (imageTarget() && [...(ev.dataTransfer?.types || [])].includes("Files")) ev.preventDefault();
+});
+document.addEventListener("drop", (ev) => {
+  const target = imageTarget();
+  if (!target) return;
+  const files = imageFiles(ev.dataTransfer?.files);
+  if (!files.length) return;
+  ev.preventDefault();
+  if (target === "dialog") addPendingImages(files);
+  else void addEditorImages(files);
+});
 function field(label, key, value, type) {
   return `<label class="field">${label}${type === "textarea" ? `<textarea data-field="${key}" rows="3">${e(value)}</textarea>` : `<input data-field="${key}" type="${type}" value="${e(value)}" placeholder="${type === "url" ? "https://…" : ""}">`}</label>`;
 }
@@ -1286,6 +1487,24 @@ document.addEventListener("click", async (ev) => {
         case "script-bold":
           formatScriptBold();
           break;
+        case "copy-all":
+          await copyAll(b);
+          break;
+        case "image-pick":
+          pickImages(dialog.open ? "dialog" : "editor");
+          break;
+        case "image-copy":
+          await copyImage(Number(b.dataset.image));
+          break;
+        case "image-remove":
+          await removeImage(Number(b.dataset.image));
+          break;
+        case "pending-image-remove": {
+          const [gone] = pendingImages.splice(Number(b.dataset.image), 1);
+          if (gone) URL.revokeObjectURL(gone.url);
+          renderPendingImages();
+          break;
+        }
         case "record-prompter":
           await openRecorder("record");
           break;
