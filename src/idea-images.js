@@ -83,7 +83,7 @@ export function imageStore(scope, user) {
           .from(BUCKET)
           .list(folder(videoId), { limit: 100, sortBy: { column: "name", order: "asc" } });
         if (error) throw error;
-        const names = (data || []).filter((x) => x.id && !x.name.startsWith(".")).map((x) => x.name);
+        const names = (Array.isArray(data) ? data : []).filter((x) => x.id && !x.name.startsWith(".")).map((x) => x.name);
         if (!names.length) return [];
         const { data: signed, error: signError } = await cloud.storage
           .from(BUCKET)
