@@ -23,16 +23,16 @@ test("dán ảnh khi thêm ý tưởng và trong màn ý tưởng, ảnh còn sa
   await page.getByRole("button", { name: "Thêm ý tưởng", exact: true }).click();
   await page.locator("#new-idea-title").fill("Học hỏi nhưng đừng hạ thấp giá trị bản thân");
   await page.locator("#new-idea-content").fill("Quá dễ dãi với người khác là đang đối xử tệ với bản thân mình.");
-  await page.locator("#new-idea-content").focus();
+  await page.locator("#app .image-paste-zone, dialog[open] .image-paste-zone").click();
   await pasteImage(page);
   await expect(page.locator("#new-idea-images img")).toHaveCount(1);
-  // Dán ảnh không được chen chữ rác vào ô nội dung.
+  // Dán vào khung ảnh không được chen chữ vào ô nội dung.
   await expect(page.locator("#new-idea-content")).toHaveValue("Quá dễ dãi với người khác là đang đối xử tệ với bản thân mình.");
   await page.getByRole("button", { name: "Lưu ý tưởng" }).click();
 
   await page.locator(".video-main").first().click();
   await expect(page.locator("#editor-images img")).toHaveCount(1);
-  await page.locator("#idea-content").focus();
+  await page.locator("#app .image-paste-zone, dialog[open] .image-paste-zone").click();
   await pasteImage(page, "#1d4ed8");
   await expect(page.locator("#editor-images img")).toHaveCount(2);
 
@@ -55,6 +55,8 @@ test("dán ảnh khi thêm ý tưởng và trong màn ý tưởng, ảnh còn sa
   );
   expect(copied.images).toBe(2);
 
+  // Nút trên ảnh là biểu tượng, không có chữ.
+  await expect(page.locator(".idea-image figcaption button").first()).toHaveText("");
   await page.locator('[data-action="image-copy"]').first().click();
   await expect(page.locator("#toast")).toContainText("Đã chép ảnh");
   const pastedType = await page.evaluate(async () => (await navigator.clipboard.read())[0].types.join(","));
@@ -76,4 +78,18 @@ test("màn hình hẹp: khung ảnh và nút sao chép không làm tràn ngang",
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   await expect(page.getByRole("button", { name: "Sao chép toàn bộ" })).toBeVisible();
+});
+
+test("dán ảnh vào ô nội dung khi AI chưa dùng được: chữ giữ nguyên, ảnh được giữ ở khung ảnh", async ({ page }) => {
+  await page.goto("./");
+  await page.getByRole("button", { name: "Thêm ý tưởng", exact: true }).click();
+  await page.locator("#new-idea-title").fill("Ý tưởng dán vào nội dung");
+  await page.getByRole("button", { name: "Lưu ý tưởng" }).click();
+  await page.locator(".video-main").first().click();
+  await page.locator("#idea-content").fill("Dòng có sẵn");
+  await page.locator("#idea-content").focus();
+  await pasteImage(page);
+  await expect(page.locator("#editor-images img")).toHaveCount(1);
+  await expect(page.locator("#idea-content")).toHaveValue("Dòng có sẵn");
+  await expect(page.locator("#toast")).toContainText("Ảnh được giữ ở khung Ảnh đính kèm");
 });

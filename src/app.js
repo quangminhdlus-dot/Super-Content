@@ -26,11 +26,11 @@ import { initResearch, showResearch, resetResearch } from "./research/ui.js";
 import { provenance, extensionCode, apiConfigured } from "./research/client.js";
 import { extensionLastSeen } from "./research/personal-client.js";
 import { initVoice } from "./voice.js";
-import { voiceRequest } from "./voice-client.js";
+import { voiceRequest, readImageText } from "./voice-client.js";
 import { collapseTitleChoices, revealTitleChoices } from "./title-choices.js";
 import { parseReferenceLinks, referenceKind, addReferenceLinks, removeReferenceLink } from "./reference-links.js";
 import { mergeCloudVideo, sameVideoContent } from "./sync-merge.js";
-import { imageStore, imageFiles, toPng } from "./idea-images.js";
+import { imageStore, imageFiles, toPng, compressImage } from "./idea-images.js";
 import { ideaPlainText, ideaHtml } from "./idea-copy.js";
 const app = document.querySelector("#app"),
   dialog = document.querySelector("#dialog");
@@ -57,6 +57,7 @@ const paths = {
   external: "M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.7 1.7 M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.7-1.7",
   document: "M6 2h8l4 4v16H6z M14 2v5h5 M9 12h6 M9 16h6",
   copy: "M9 9h11v11H9z M5 15H4V4h11v1",
+  scantext: "M4 8V4h4 M16 4h4v4 M20 16v4h-4 M8 20H4v-4 M8 9h8 M8 12h8 M8 15h5",
   image: "M3 5h18v14H3z M3 16l5-5 4 4 3-3 6 6 M15.5 9.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0",
 };
 const icon = (n) =>
@@ -492,9 +493,8 @@ function addModal() {
       '<input id="new-idea-title" name="title" type="text" autofocus placeholder="Nhập tiêu đề (có thể để trống)"></label>',
       '<label class="field" for="new-idea-content">Nội dung ý tưởng',
       '<textarea id="new-idea-content" name="content" rows="7" aria-label="Nội dung ý tưởng" placeholder="Viết ý tưởng hoặc bấm biểu tượng micro để ghi âm…"></textarea></label>',
-      '<div class="idea-images new-idea-images"><div class="idea-images-head"><span>Ảnh đính kèm</span>',
-      '<button type="button" data-action="image-pick">', icon("image"), ' Thêm ảnh</button></div>',
-      '<p class="idea-images-hint">Dán ảnh bằng Ctrl+V, kéo thả, hoặc bấm Thêm ảnh.</p>',
+      '<div class="idea-images new-idea-images"><div class="idea-images-head"><span>Ảnh đính kèm</span></div>',
+      pasteZone(),
       '<div class="idea-images-grid" id="new-idea-images"></div></div>',
       '<p class="muted">Có thể chỉ nhập nội dung; AI sẽ thử gợi ý tiêu đề khi lưu.</p>',
       '<div class="dialog-footer"><button type="button" data-action="close">Hủy</button><button class="primary" type="submit">Lưu ý tưởng ',
@@ -516,6 +516,10 @@ function addModal() {
     // Preserve the currently visible interim words before saving the new idea.
     await voice.stopInline();
     const form = ev.currentTarget;
+    if (imageReads.size) {
+      toast("Đang chờ AI đọc xong ảnh…");
+      await Promise.allSettled([...imageReads]);
+    }
     const title = form.elements.title.value.trim();
     const content = form.elements.content.value.trim();
     if (!title && !content && !pendingImages.length) {
@@ -804,11 +808,17 @@ function editorHTML() {
 ${e(primaryText)}</textarea>${isIdea ? `<div class="idea-next-row"><button class="primary idea-next-stage" type="button" data-action="idea-to-script">Chuyển sang Kịch bản ${icon("arrow")}</button></div>` : ""}</div>${imagesSection()}</div><aside class="details panel"><h2>Thông tin</h2>${referenceEditor(v.source_url)}${isIdea ? (v.script?.trim() ? field("Kịch bản đã soạn", "script", v.script, "textarea") : "") : field("Ghi chú ý tưởng", "notes", v.notes, "textarea")}<details class="details-expand" ${v.postproduction_notes?.trim() ? "open" : ""}><summary>Ghi chú hậu kỳ</summary>${field("", "postproduction_notes", v.postproduction_notes, "textarea")}</details><small class="details-created">Ngày tạo: ${date(v.created_at)}</small></aside></div></section>`;
 }
 // ---------- Ảnh đính kèm và sao chép toàn bộ ----------
-function imagesSection() {
-  return `<section class="idea-images" aria-label="Ảnh đính kèm"><div class="idea-images-head"><span>Ảnh đính kèm</span><button type="button" data-action="image-pick">${icon("image")} Thêm ảnh</button></div><p class="idea-images-hint">Dán ảnh bằng Ctrl+V ở bất kỳ đâu trong trang này, hoặc kéo thả ảnh vào đây.</p><div class="idea-images-grid" id="editor-images"></div><small class="idea-images-status" id="editor-images-status" role="status"></small></section>`;
+const IMAGE_HINT = "Dán ảnh vào ô nội dung thì AI đọc thành chữ (bảng thành bảng). Dán vào khung dưới đây thì giữ nguyên ảnh.";
+function pasteZone() {
+  return `<div class="image-paste-zone" tabindex="0" role="button" aria-label="Khung dán ảnh: bấm vào đây rồi Ctrl+V để giữ nguyên ảnh" title="${IMAGE_HINT}">${icon("image")}<span>Bấm vào đây rồi Ctrl+V để dán ảnh</span></div>`;
 }
+function imagesSection() {
+  return `<section class="idea-images" aria-label="Ảnh đính kèm"><div class="idea-images-head"><span>Ảnh đính kèm</span></div><p class="idea-images-hint">${IMAGE_HINT}</p>${pasteZone()}<div class="idea-images-grid" id="editor-images"></div><small class="idea-images-status" id="editor-images-status" role="status"></small></section>`;
+}
+const iconButton = (action, index, name, label) =>
+  `<button type="button" class="image-icon-button" data-action="${action}" data-image="${index}" title="${label}" aria-label="${label} (ảnh ${index + 1})">${icon(name)}</button>`;
 function imageTile(item, index, pending = false) {
-  return `<figure class="idea-image"><a href="${e(item.url)}" target="_blank" rel="noopener" title="Mở ảnh cỡ thật"><img src="${e(item.url)}" alt="Ảnh đính kèm ${index + 1}" loading="lazy"></a><figcaption>${pending ? "" : `<button type="button" data-action="image-copy" data-image="${index}">Chép ảnh</button>`}<button type="button" data-action="${pending ? "pending-image-remove" : "image-remove"}" data-image="${index}" aria-label="Xóa ảnh ${index + 1}">Xóa</button></figcaption></figure>`;
+  return `<figure class="idea-image"><a href="${e(item.url)}" target="_blank" rel="noopener" title="Mở ảnh cỡ thật"><img src="${e(item.url)}" alt="Ảnh đính kèm ${index + 1}" loading="lazy"></a><figcaption>${iconButton(pending ? "pending-image-read" : "image-read", index, "scantext", "AI đọc ảnh thành chữ, chèn vào nội dung")}${pending ? "" : iconButton("image-copy", index, "copy", "Chép ảnh")}${iconButton(pending ? "pending-image-remove" : "image-remove", index, "trash", "Xóa ảnh")}</figcaption></figure>`;
 }
 function renderEditorImages() {
   const grid = document.querySelector("#editor-images");
@@ -839,7 +849,7 @@ async function loadEditorImages() {
   editorImages.loading = false;
   renderEditorImages();
 }
-async function addEditorImages(files) {
+async function addEditorImages(files, { quiet = false } = {}) {
   const id = editing;
   if (!id || !files.length) return;
   const store = editorImages.store || imageStore(scope, user);
@@ -854,7 +864,7 @@ async function addEditorImages(files) {
     }
   }
   if (editing === id) await loadEditorImages();
-  toast(failed ? `Không lưu được ${failed} ảnh. Hãy thử lại.` : `Đã thêm ${files.length} ảnh`);
+  if (failed || !quiet) toast(failed ? `Không lưu được ${failed} ảnh. Hãy thử lại.` : `Đã thêm ${files.length} ảnh`);
 }
 function renderPendingImages() {
   const grid = dialog.querySelector("#new-idea-images");
@@ -941,42 +951,113 @@ async function removeImage(index) {
     toast("Không xóa được ảnh. Hãy thử lại.");
   }
 }
-function pickImages(target) {
-  const input = document.createElement("input");
-  input.type = "file";
-  input.accept = "image/*";
-  input.multiple = true;
-  input.onchange = () => {
-    const files = imageFiles(input.files);
-    if (target === "dialog") addPendingImages(files);
-    else void addEditorImages(files);
-  };
-  input.click();
+// ---------- AI đọc ảnh thành chữ ----------
+const imageReads = new Set();
+let readCounter = 0;
+const TEXT_TARGETS = new Set(["idea-content", "script", "new-idea-content"]);
+function contentTextarea() {
+  if (dialog.open) return dialog.querySelector("#new-idea-content");
+  return document.querySelector("#idea-content") || document.querySelector("#script");
+}
+function insertInto(textarea, text, at) {
+  const value = textarea.value;
+  const pos = at ?? value.length;
+  const before = value.slice(0, pos), after = value.slice(pos);
+  const lead = before && !before.endsWith("\n") ? "\n" : "";
+  const tail = after && !after.startsWith("\n") ? "\n" : "";
+  textarea.value = before + lead + text + tail + after;
+  textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  return lead + text + tail;
+}
+function replaceMarker(textarea, owner, marker, text) {
+  if (textarea?.isConnected && textarea.value.includes(marker)) {
+    const pos = textarea.value.indexOf(marker);
+    textarea.value = textarea.value.slice(0, pos) + text + textarea.value.slice(pos + marker.length);
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    return;
+  }
+  // Anh đã rời màn ý tưởng trong lúc AI đọc: sửa thẳng vào bản đã lưu.
+  if (owner?.id)
+    void enqueue(owner.id, (v) =>
+      v && (v[owner.field] || "").includes(marker)
+        ? { ...v, [owner.field]: v[owner.field].replace(marker, text) }
+        : v,
+    ).then(() => scheduleSync()).catch(() => {});
+}
+// Đọc ảnh thành chữ, chèn ở vị trí con trỏ (hoặc cuối ô). Ảnh không đọc được thì giữ lại làm ảnh đính kèm.
+async function readImagesIntoText(textarea, files, { keepOnFail = true } = {}) {
+  if (!textarea) return;
+  const owner = dialog.open ? null : { id: editing, field: textarea.dataset.field };
+  let at = document.activeElement === textarea ? textarea.selectionStart : textarea.value.length;
+  for (const file of files) {
+    const marker = `⟦AI đang đọc ảnh ${++readCounter}…⟧`;
+    const inserted = insertInto(textarea, marker, at);
+    at = textarea.value.indexOf(marker) + marker.length;
+    const job = (async () => {
+      try {
+        const blob = await compressImage(file);
+        const text = await readImageText(blob);
+        replaceMarker(textarea, owner, marker, text);
+        toast("AI đã đọc ảnh thành chữ");
+      } catch (error) {
+        // Gỡ cả dòng trống đã chèn kèm, để nội dung trở lại đúng như trước.
+        replaceMarker(textarea, owner, textarea.value.includes(inserted) ? inserted : marker, "");
+        if (keepOnFail) {
+          if (owner) await addEditorImages([file], { quiet: true });
+          else addPendingImages([file]);
+        }
+        toast(`${error?.message || "AI chưa đọc được ảnh."}${keepOnFail ? " Ảnh được giữ ở khung Ảnh đính kèm." : ""}`);
+      }
+    })();
+    imageReads.add(job);
+    job.finally(() => imageReads.delete(job));
+  }
+}
+async function readStoredImage(index) {
+  const item = editorImages.items[index];
+  const textarea = contentTextarea();
+  if (!item || !textarea) return;
+  try {
+    const blob = await editorImages.store.blob(editorImages.id, item);
+    await readImagesIntoText(textarea, [blob], { keepOnFail: false });
+  } catch {
+    toast("Chưa lấy được ảnh để đọc. Thử lại sau.");
+  }
 }
 function imageTarget() {
   if (dialog.open) return dialog.querySelector("#new-idea-images") ? "dialog" : null;
   return editing && document.querySelector("#editor-images") ? "editor" : null;
 }
-document.addEventListener("paste", (ev) => {
+function routeImages(files, element) {
   const target = imageTarget();
-  if (!target) return;
+  if (!target || !files.length) return false;
+  const textarea = element?.closest?.("textarea");
+  if (textarea && TEXT_TARGETS.has(textarea.id)) void readImagesIntoText(textarea, files);
+  else if (target === "dialog") addPendingImages(files);
+  else void addEditorImages(files);
+  return true;
+}
+document.addEventListener("paste", (ev) => {
+  if (!imageTarget()) return;
   const files = imageFiles(ev.clipboardData?.files?.length ? ev.clipboardData.files : ev.clipboardData?.items);
   if (!files.length) return;
-  if (!ev.clipboardData.getData("text/plain")) ev.preventDefault();
-  if (target === "dialog") addPendingImages(files);
-  else void addEditorImages(files);
+  const textarea = ev.target?.closest?.("textarea");
+  // Ảnh dán vào ô chữ khác (ghi chú, nguồn) mà kèm chữ thì để chữ dán bình thường.
+  if (textarea && !TEXT_TARGETS.has(textarea.id) && ev.clipboardData.getData("text/plain")) return;
+  ev.preventDefault();
+  routeImages(files, ev.target);
+});
+document.addEventListener("click", (ev) => {
+  ev.target.closest?.(".image-paste-zone")?.focus();
 });
 document.addEventListener("dragover", (ev) => {
   if (imageTarget() && [...(ev.dataTransfer?.types || [])].includes("Files")) ev.preventDefault();
 });
 document.addEventListener("drop", (ev) => {
-  const target = imageTarget();
-  if (!target) return;
   const files = imageFiles(ev.dataTransfer?.files);
-  if (!files.length) return;
+  if (!files.length || !imageTarget()) return;
   ev.preventDefault();
-  if (target === "dialog") addPendingImages(files);
-  else void addEditorImages(files);
+  routeImages(files, ev.target);
 });
 function field(label, key, value, type) {
   return `<label class="field">${label}${type === "textarea" ? `<textarea data-field="${key}" rows="3">${e(value)}</textarea>` : `<input data-field="${key}" type="${type}" value="${e(value)}" placeholder="${type === "url" ? "https://…" : ""}">`}</label>`;
@@ -1490,9 +1571,14 @@ document.addEventListener("click", async (ev) => {
         case "copy-all":
           await copyAll(b);
           break;
-        case "image-pick":
-          pickImages(dialog.open ? "dialog" : "editor");
+        case "image-read":
+          await readStoredImage(Number(b.dataset.image));
           break;
+        case "pending-image-read": {
+          const x = pendingImages[Number(b.dataset.image)];
+          if (x) void readImagesIntoText(dialog.querySelector("#new-idea-content"), [x.file], { keepOnFail: false });
+          break;
+        }
         case "image-copy":
           await copyImage(Number(b.dataset.image));
           break;

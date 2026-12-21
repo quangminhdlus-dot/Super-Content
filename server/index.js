@@ -19,11 +19,13 @@ import {
 import { analyzeVideo, briefStore, decideVideo } from "./video-brief.js";
 import { YouTube } from "./youtube.js";
 import { aiFrom } from "./llm.js";
+import { createImageReader, MAX_IMAGE_BYTES } from "./image-text.js";
 export function createResearchServer({
   authenticate,
   scan,
   jobs,
   voice,
+  imageText = null,
   weekly = null,
   ai = null,
   extension = null,
@@ -184,6 +186,7 @@ export function createResearchServer({
         "/api/research/jobs",
         "/api/research/ai-compare",
         "/api/extension/token",
+        "/api/image/text",
       ].includes(req.url) &&
         !step &&
         !voiceOperation) ||
@@ -316,6 +319,40 @@ export function createResearchServer({
           );
           res.off("close", disconnect);
           release();
+        }
+        return;
+      }
+      if (req.url === "/api/image/text") {
+        if (!imageText?.configured)
+          throw new ResearchError("IMAGE_AI_CONFIG", "Máy chủ chưa bật AI đọc ảnh.", 503);
+        if (Number(req.headers["content-length"]) > MAX_IMAGE_BYTES) {
+          req.resume();
+          throw new ResearchError("BODY_LIMIT", "Ảnh lớn hơn 6 MB.", 413);
+        }
+        const controller = new AbortController();
+        const disconnect = () => {
+          if (!res.writableEnded) controller.abort();
+        };
+        res.on("close", disconnect);
+        try {
+          let bytes = 0;
+          const chunks = [];
+          for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+            bytes += chunk.length;
+            if (bytes > MAX_IMAGE_BYTES) {
+              req.resume();
+              throw new ResearchError("BODY_LIMIT", "Ảnh lớn hơn 6 MB.", 413);
+            }
+            chunks.push(chunk);
+          }
+          const result = await imageText.read(
+            Buffer.concat(chunks),
+            req.headers["content-type"],
+            controller.signal,
+          );
+          if (!controller.signal.aborted) reply(200, result);
+        } finally {
+          res.off("close", disconnect);
         }
         return;
       }
@@ -503,6 +540,12 @@ if (
     };
     const server = createResearchServer({
       voice,
+      imageText: createImageReader({
+        provider: config.aiProvider === "claude" && ANTHROPIC_API_KEY ? "claude" : "openai",
+        openaiKey: OPENAI_API_KEY,
+        openaiModel: process.env.OPENAI_VISION_MODEL || "gpt-4.1-mini",
+        anthropicKey: ANTHROPIC_API_KEY,
+      }),
       ai: {
         provider:
           config.aiProvider === "claude" && ANTHROPIC_API_KEY

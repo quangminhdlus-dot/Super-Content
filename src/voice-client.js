@@ -73,3 +73,21 @@ export async function voiceRequest(operation, body, signal, { detailed = false }
     signal.removeEventListener("abort", cancel);
   }
 }
+// AI đọc ảnh thành chữ (máy chủ /api/image/text). Trả về chữ để chèn vào ô nội dung.
+export async function readImageText(blob, signal) {
+  if (!navigator.onLine) throw new Error("Đang mất mạng. Kết nối lại rồi thử đọc ảnh lần nữa.");
+  if (!api) throw new Error("Máy chủ AI chưa được cấu hình.");
+  if (!cloud) throw new Error("Cần đăng nhập để AI đọc ảnh.");
+  const { data } = await cloud.auth.getSession();
+  if (!data?.session) throw new Error("Cần đăng nhập trong Cài đặt để AI đọc ảnh.");
+  const response = await fetch(`${api}/api/image/text`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${data.session.access_token}`, "Content-Type": blob.type },
+    body: blob,
+    signal,
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(result?.error || "AI chưa đọc được ảnh. Thử lại sau.");
+  if (typeof result?.text !== "string" || !result.text.trim()) throw new Error("AI không đọc ra chữ nào trong ảnh.");
+  return result.text;
+}
