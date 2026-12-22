@@ -368,12 +368,22 @@ test("iPhone 16 Pro Max: every main screen fits 440×956 inside the safe areas",
       m.mark.y,
       `${label}: thanh trên nằm dưới tai thỏ`,
     ).toBeGreaterThanOrEqual(62);
+    // Thanh menu sát viền dưới màn hình, còn các nút nằm trên vạch vuốt về màn hình chính.
     expect(
-      m.nav.y + m.nav.height,
-      `${label}: thanh dưới tránh vạch vuốt`,
-    ).toBeLessThanOrEqual(H - 21);
+      Math.abs(m.nav.y + m.nav.height - H),
+      `${label}: thanh dưới sát viền dưới`,
+    ).toBeLessThanOrEqual(1);
+    expect(m.nav.x, `${label}: thanh dưới sát mép trái`).toBeLessThanOrEqual(0);
+    expect(
+      m.nav.x + m.nav.width,
+      `${label}: thanh dưới sát mép phải`,
+    ).toBeGreaterThanOrEqual(440);
     expect(m.items).toHaveLength(6);
     for (const item of m.items) {
+      expect(
+        item.y + item.height,
+        `${label}: nút thanh dưới tránh vạch vuốt`,
+      ).toBeLessThanOrEqual(H - 34);
       expect(item.height, `${label}: ô chạm thanh dưới`).toBeGreaterThanOrEqual(
         44,
       );

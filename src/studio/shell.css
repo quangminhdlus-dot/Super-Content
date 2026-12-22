@@ -724,8 +724,11 @@ html[data-theme="dark"] .selection-bar .danger {
 @media (max-width: 800px) {
   :root {
     --page-x: 16px;
-    --tabbar-h: 62px;
-    --tabbar-gap: max(10px, calc(var(--safe-bottom) - 8px));
+    /* Thanh menu sát viền dưới: nền kéo tới tận mép màn hình, còn các nút nằm trên
+       vạch vuốt về màn hình chính (vùng an toàn dưới, 34 điểm trên iPhone 16 Pro Max). */
+    --tabbar-h: 58px;
+    --tabbar-pad: max(6px, var(--safe-bottom));
+    --tabbar-total: calc(var(--tabbar-h) + var(--tabbar-pad));
   }
   #app > .sidebar {
     display: none;
@@ -733,7 +736,7 @@ html[data-theme="dark"] .selection-bar .danger {
   #app > main {
     margin: 0;
     min-height: 100dvh;
-    padding-bottom: calc(var(--tabbar-gap) + var(--tabbar-h) + 104px);
+    padding-bottom: calc(var(--tabbar-total) + 104px);
   }
   #app > main > .topbar {
     position: sticky;
@@ -837,24 +840,25 @@ html[data-theme="dark"] .selection-bar .danger {
     font-size: 0.95rem;
   }
 
-  /* Thanh điều hướng nổi kiểu iOS 26: kính mờ, bo tròn, đứng yên khi cuộn. */
+  /* Thanh điều hướng kính mờ, nằm sát viền dưới và hai mép màn hình, đứng yên khi cuộn. */
   #app > .mobile-nav {
     position: fixed;
     z-index: 65;
-    left: max(10px, var(--safe-left));
-    right: max(10px, var(--safe-right));
-    bottom: var(--tabbar-gap);
+    left: 0;
+    right: 0;
+    bottom: 0;
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 2px;
-    height: var(--tabbar-h);
-    padding: 5px;
-    border: 1px solid var(--glass-line);
-    border-radius: 24px;
-    background: var(--glass);
-    -webkit-backdrop-filter: saturate(1.7) blur(22px);
-    backdrop-filter: saturate(1.7) blur(22px);
-    box-shadow: var(--shadow-3);
+    height: var(--tabbar-total);
+    padding: 5px max(6px, var(--safe-right)) var(--tabbar-pad)
+      max(6px, var(--safe-left));
+    border: 0;
+    border-top: 1px solid var(--glass-line);
+    border-radius: 0;
+    /* Nền đục: thanh giờ phủ cả vùng vạch vuốt, chữ cuộn bên dưới không được lộ qua. */
+    background: var(--surface);
+    box-shadow: 0 -10px 30px -22px rgb(0 0 0 / 0.45);
     view-transition-name: tabbar;
   }
   .mobile-nav .nav-item {
@@ -912,7 +916,7 @@ html[data-theme="dark"] .selection-bar .danger {
     display: grid;
     place-items: center;
     right: max(18px, calc(var(--safe-right) + 8px));
-    bottom: calc(var(--tabbar-gap) + var(--tabbar-h) + 14px);
+    bottom: calc(var(--tabbar-total) + 14px);
     width: 62px;
     height: 62px;
     min-height: 62px;
@@ -940,7 +944,7 @@ html[data-theme="dark"] .selection-bar .danger {
   .selection-bar {
     left: max(10px, var(--safe-left));
     right: max(10px, var(--safe-right));
-    bottom: calc(var(--tabbar-gap) + var(--tabbar-h) + 10px);
+    bottom: calc(var(--tabbar-total) + 10px);
     padding: 10px;
     gap: 8px;
   }
