@@ -19,7 +19,13 @@ import {
   transition,
   visible,
   fromResearch,
+  circleOf,
+  setCircle,
+  circleBalance,
+  CIRCLE_LABEL,
 } from "./model.js";
+import { coreShare } from "./research/personal-client.js";
+import { CORE_SHARE } from "../shared/personalization.js";
 import * as db from "./storage.js";
 import { cloud, fetchVideos, saveVideo } from "./cloud.js";
 import { initResearch, showResearch, resetResearch } from "./research/ui.js";
@@ -126,6 +132,7 @@ let user = null,
   selected = new Set(),
   search = "",
   origin = "",
+  coreTarget = CORE_SHARE,
   editing = null,
   working = false,
   syncMessage = "",
@@ -309,7 +316,38 @@ function boardHTML() {
 function listHTML() {
   const i = STAGES.indexOf(view);
   const title = LABELS[i] || (view === "archive" ? "Lưu trữ" : "Thùng rác");
-  return `<section class="page-heading production-heading"><div><h1>${title}<span class="heading-count">${count(view)}</span></h1></div>${view === "ideas" ? `<button class="primary" data-action="add">${icon("plus")} Thêm ý tưởng</button>` : ""}</section><section class="panel list-panel"><div class="list-toolbar"><label class="search">${icon("search")}<input id="search" placeholder="Tìm kiếm tiêu đề, ghi chú…" aria-label="Tìm kiếm" value="${e(search)}"></label>${view === "ideas" ? originFilter() : ""}<span class="sort-label">Mới nhất trước</span></div><div class="list-caption"><label><input type="checkbox" id="select-all"> <span>Chọn tất cả</span></label><span id="result-count"></span></div><div id="rows"></div></section>`;
+  return `<section class="page-heading production-heading"><div><h1>${title}<span class="heading-count">${count(view)}</span></h1></div>${view === "ideas" ? `<button class="primary" data-action="add">${icon("plus")} Thêm ý tưởng</button>` : ""}</section>${view === "ideas" ? balanceHTML() : ""}<section class="panel list-panel"><div class="list-toolbar"><label class="search">${icon("search")}<input id="search" placeholder="Tìm kiếm tiêu đề, ghi chú…" aria-label="Tìm kiếm" value="${e(search)}"></label>${view === "ideas" ? originFilter() : ""}<span class="sort-label">Mới nhất trước</span></div><div class="list-caption"><label><input type="checkbox" id="select-all"> <span>Chọn tất cả</span></label><span id="result-count"></span></div><div id="rows"></div></section>`;
+}
+function balanceHTML() {
+  const b = circleBalance(videos(), coreTarget);
+  if (!b.total) return "";
+  const tagged = b.core + b.adjacent,
+    adjPct = b.corePct == null ? null : 100 - b.corePct;
+  const advice = !tagged
+    ? "Chưa ý tưởng nào được gắn vòng. Chọn ý tưởng trong danh sách rồi bấm Vòng lõi hoặc Vòng lân cận."
+    : b.need
+      ? `Đang lệch: cần thêm ${b.need.count} ý tưởng ${CIRCLE_LABEL[b.need.circle].toLowerCase()} để về đúng ${b.target}/${100 - b.target}.`
+      : "Đang đúng tỷ lệ mục tiêu.";
+  return `<section class="panel balance-panel" aria-label="Cân bằng vòng khán giả"><div class="balance-head"><h2>Cân bằng vòng khán giả</h2><span class="muted">${b.total} ý tưởng và video gần nhất · mục tiêu ${b.target}/${100 - b.target}</span></div><div class="balance-bar" role="img" aria-label="Vòng lõi ${b.corePct ?? 0}%, mục tiêu ${b.target}%"><span class="balance-core" style="width:${tagged ? b.corePct : 0}%"></span><span class="balance-adjacent" style="width:${tagged ? adjPct : 0}%"></span><i class="balance-target" style="left:${b.target}%" title="Mục tiêu ${b.target}%"></i></div><div class="balance-legend"><span><b class="dot dot-core"></b>Vòng lõi ${b.core}${tagged ? ` (${b.corePct}%)` : ""}</span><span><b class="dot dot-adjacent"></b>Vòng lân cận ${b.adjacent}${tagged ? ` (${adjPct}%)` : ""}</span><span><b class="dot dot-none"></b>Chưa gắn vòng ${b.untagged}</span></div><p class="balance-advice ${b.need ? "warn-text" : ""}">${advice}</p></section>`;
+}
+async function loadTarget() {
+  const share = await coreShare(user);
+  if (share !== coreTarget) {
+    coreTarget = share;
+    if (view === "ideas" && !editing) render();
+  }
+}
+async function tagCircle(circle) {
+  const ids = [...selected];
+  for (const id of ids) await enqueue(id, (v) => setCircle(v, circle));
+  selected.clear();
+  scheduleSync();
+  render();
+  toast(
+    circle
+      ? `Đã gắn ${CIRCLE_LABEL[circle]} cho ${ids.length} ý tưởng.`
+      : `Đã bỏ vòng của ${ids.length} ý tưởng.`,
+  );
 }
 function originFilter() {
   const ideas = videos().filter((v) => visible(v, "ideas")),
@@ -333,7 +371,7 @@ function renderRows() {
     ? list
         .map(
           (v) =>
-            `<article class="video-row ${selected.has(v.id) ? "selected" : ""}"><label class="row-selector"><input type="checkbox" class="row-check" data-id="${v.id}" aria-label="Chọn ${e(v.title)}" ${selected.has(v.id) ? "checked" : ""}></label><button class="video-main" data-open="${v.id}"><strong>${e(v.title || "Ý tưởng chưa có tiêu đề")}</strong><span>${e((v.notes || v.script)?.slice(0, 90) || "Chưa có nội dung")}</span></button>${view === "ideas" && fromResearch(v) ? '<span class="tag origin-tag">Nghiên cứu</span>' : ""}<span class="tag ${v.script ? "ready" : ""}">${view === "script" ? (v.script ? "Đang viết" : "Chưa viết") : e(LABELS[STAGES.indexOf(displayStage(v.stage))])}</span></article>`,
+            `<article class="video-row ${selected.has(v.id) ? "selected" : ""}"><label class="row-selector"><input type="checkbox" class="row-check" data-id="${v.id}" aria-label="Chọn ${e(v.title)}" ${selected.has(v.id) ? "checked" : ""}></label><button class="video-main" data-open="${v.id}"><strong>${e(v.title || "Ý tưởng chưa có tiêu đề")}</strong><span>${e((v.notes || v.script)?.slice(0, 90) || "Chưa có nội dung")}</span></button>${view === "ideas" && circleOf(v) ? `<span class="tag circle-tag circle-${circleOf(v)}">${CIRCLE_LABEL[circleOf(v)]}</span>` : ""}${view === "ideas" && fromResearch(v) ? '<span class="tag origin-tag">Nghiên cứu</span>' : ""}<span class="tag ${v.script ? "ready" : ""}">${view === "script" ? (v.script ? "Đang viết" : "Chưa viết") : e(LABELS[STAGES.indexOf(displayStage(v.stage))])}</span></article>`,
         )
         .join("")
     : `<div class="empty"><span class="empty-icon">${icon(view)}</span><h2>${search ? "Không tìm thấy nội dung" : "Chưa có video ở đây"}</h2><p>${search ? "Thử tìm bằng từ khóa khác." : view === "ideas" ? "Ghi lại nội dung ý tưởng; AI có thể gợi ý tiêu đề sau." : "Video sẽ xuất hiện khi bạn chuyển đến công đoạn này."}</p>${view === "ideas" && !search ? '<button class="primary" data-action="add">+ Thêm ý tưởng đầu tiên</button>' : ""}</div>`;
@@ -351,7 +389,7 @@ function renderSelection() {
   if (quickButton) quickButton.hidden = view !== "ideas" || !!editing || n > 0;
   bar.innerHTML =
     n && !editing && view !== "research"
-      ? `<div class="selection-bar"><span><b>${n}</b> đã chọn</span><button data-action="deselect">Bỏ chọn</button><div class="selection-actions">${i > 0 ? `<button data-move="${STAGES[i - 1]}" aria-label="Về ${LABELS[i - 1]}">${icon("back")} ${LABELS[i - 1]}</button>` : ""}${i >= 0 && i < STAGES.length - 1 ? `<button class="primary" data-move="${STAGES[i + 1]}">${`Chuyển sang ${LABELS[i + 1]}`} ${icon("arrow")}</button>` : ""}${view === "archive" || view === "trash" ? '<button class="primary" data-action="restore">Khôi phục</button>' : `<button data-action="archive">${icon("archive")} Lưu trữ</button>`}${view === "trash" ? '<button class="danger" data-action="purge">Xóa vĩnh viễn</button>' : `<button class="danger" data-action="delete">${icon("trash")} Xóa</button>`}</div></div>`
+      ? `<div class="selection-bar"><span><b>${n}</b> đã chọn</span><button data-action="deselect">Bỏ chọn</button><div class="selection-actions">${view === "ideas" ? `<span class="circle-actions" role="group" aria-label="Gắn vòng khán giả"><button data-circle="core">Vòng lõi</button><button data-circle="adjacent">Vòng lân cận</button><button data-circle="">Bỏ vòng</button></span>` : ""}${i > 0 ? `<button data-move="${STAGES[i - 1]}" aria-label="Về ${LABELS[i - 1]}">${icon("back")} ${LABELS[i - 1]}</button>` : ""}${i >= 0 && i < STAGES.length - 1 ? `<button class="primary" data-move="${STAGES[i + 1]}">${`Chuyển sang ${LABELS[i + 1]}`} ${icon("arrow")}</button>` : ""}${view === "archive" || view === "trash" ? '<button class="primary" data-action="restore">Khôi phục</button>' : `<button data-action="archive">${icon("archive")} Lưu trữ</button>`}${view === "trash" ? '<button class="danger" data-action="purge">Xóa vĩnh viễn</button>' : `<button class="danger" data-action="delete">${icon("trash")} Xóa</button>`}</div></div>`
       : "";
 }
 async function reload() {
@@ -1435,6 +1473,7 @@ async function changeSession(session) {
   if (dialog.open) dialog.close();
   render();
   if (user) sync();
+  void loadTarget();
 }
 async function exportData() {
   await writeChain;
@@ -1488,6 +1527,7 @@ document.addEventListener("click", async (ev) => {
       selected.clear();
       search = "";
       origin = "";
+      if (view === "ideas") void loadTarget();
       dialog.close();
       render();
     } else if (b.dataset.themeChoice) {
@@ -1499,7 +1539,8 @@ document.addEventListener("click", async (ev) => {
       editing = b.dataset.open;
       selected.clear();
       render();
-    } else if (b.dataset.move) await move(b.dataset.move);
+    } else if (b.dataset.circle !== undefined) await tagCircle(b.dataset.circle);
+    else if (b.dataset.move) await move(b.dataset.move);
     else if (b.dataset.scale) {
       setScale(b.dataset.scale);
       settings();
