@@ -224,6 +224,9 @@ test("full 20 → 7 workflow, stable IDs, script, offline persistence, archive a
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("dialog", (d) => d.accept());
   await page.goto("./");
+  // Mở app vào màn Hôm nay, rồi sang Kho ý tưởng như người dùng thật.
+  await expect(page.locator("#home-title")).toBeVisible();
+  await stage(page, "Ý tưởng").click();
   await expect(
     page.getByRole("heading", { name: "Kho ý tưởng" }),
   ).toBeVisible();

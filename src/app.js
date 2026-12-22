@@ -8,8 +8,11 @@ import "@fontsource/be-vietnam-pro/vietnamese-600.css";
 import "@fontsource/be-vietnam-pro/latin-600.css";
 import "@fontsource/newsreader/vietnamese-600.css";
 import "@fontsource/newsreader/latin-600.css";
-import "./styles.css";
-import "./editorial.css";
+import "@fontsource/newsreader/vietnamese-400.css";
+import "@fontsource/newsreader/latin-400.css";
+import "@fontsource/newsreader/vietnamese-400-italic.css";
+import "@fontsource/newsreader/latin-400-italic.css";
+import "./app.css";
 import {
   STAGES,
   displayStage,
@@ -29,7 +32,12 @@ import { CORE_SHARE } from "../shared/personalization.js";
 import * as db from "./storage.js";
 import { cloud, fetchVideos, saveVideo } from "./cloud.js";
 import { initResearch, showResearch, resetResearch } from "./research/ui.js";
-import { provenance, extensionCode, apiConfigured } from "./research/client.js";
+import { provenance, extensionCode, apiConfigured, loadResearch } from "./research/client.js";
+import { latestWeekly, weeklyTopics, nextRun } from "./research/weekly-ui.js";
+import { homeHTML, homeBriefHTML, topicCards, sparkHTML, continueItem, STAGE_NAMES, relativeTime, snippet, researchMeta, wordCount, speakingTime } from "./home.js";
+import { dailySpark, remixTitle } from "./creative.js";
+import { createPalette } from "./palette.js";
+import { motionOK, withTransition, countUp } from "./motion.js";
 import { extensionLastSeen } from "./research/personal-client.js";
 import { initVoice } from "./voice.js";
 import { voiceRequest, readImageText } from "./voice-client.js";
@@ -65,6 +73,12 @@ const paths = {
   copy: "M9 9h11v11H9z M5 15H4V4h11v1",
   scantext: "M4 8V4h4 M16 4h4v4 M20 16v4h-4 M8 20H4v-4 M8 9h8 M8 12h8 M8 15h5",
   image: "M3 5h18v14H3z M3 16l5-5 4 4 3-3 6 6 M15.5 9.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0",
+  home: "M3 10.5 12 3l9 7.5 M5 9v12h14V9 M10 21v-6h4v6",
+  radar: "M21 12a9 9 0 1 1-9-9 M17 12a5 5 0 1 1-5-5 M12 12l6.5-6.5 M12.9 12a.9.9 0 1 1-1.8 0 .9.9 0 0 1 1.8 0",
+  focus: "M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5",
+  unfocus: "M9 4v5H4 M20 9h-5V4 M15 20v-5h5 M4 15h5v5",
+  flame: "M12 22c4.4 0 7-3 7-7 0-3.2-2-5.4-3.2-7.2C15 9.6 14 10.6 13 10.6 13 7.4 11.6 4.4 8.8 2c0 4.2-3.8 6.4-3.8 13 0 4 3 7 7 7z M12 22c-1.7 0-3-1.3-3-3.2 0-2 1.6-3 3-4.8 1.4 1.8 3 2.8 3 4.8 0 1.9-1.3 3.2-3 3.2z",
+  shuffle: "M16 3h5v5 M4 20L21 3 M21 16v5h-5 M15 15l6 6 M4 4l5 5",
 };
 const icon = (n) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[n] || paths.script}"/></svg>`;
@@ -125,10 +139,25 @@ const voice = initVoice({
 });
 let editorImages = { id: null, store: null, items: [], loading: false, error: "" },
   pendingImages = [];
+// Màn mở đầu là "Hôm nay"; tải lại trang thì giữ màn đang xem (theo thẻ trình duyệt).
+const VIEWS = ["home", ...STAGES, "video", "board", "research", "archive", "trash"];
+function initialView() {
+  try {
+    const saved = sessionStorage.getItem("sc-view");
+    if (VIEWS.includes(saved)) return saved;
+  } catch {}
+  return "home";
+}
 let user = null,
   scope = "demo",
   records = [],
-  view = "ideas",
+  view = initialView(),
+  enterNext = true,
+  focusMode = false,
+  sparkOffset = 0,
+  remix = remixTitle(),
+  homeWeekly = { scope: null, status: "idle", topics: [], next: nextRun(), at: 0 },
+  homeLoad = 0,
   selected = new Set(),
   search = "",
   origin = "",
@@ -209,12 +238,32 @@ const themeSwitch = () =>
     )
     .join("")}</div>`;
 let closeLibrary;
-function nav() {
-  return STAGES.map(
-    (s, i) =>
-      `<button class="nav-item ${view === s ? "active" : ""}" data-view="${s}" ${view === s ? 'aria-current="page"' : ""}>${icon(s)}<span>${["Ý tưởng", "Kịch bản", "Hoàn thiện", "Đã đăng"][i]}</span><b>${count(s)}</b></button>`,
-  ).join("") + `<button class="nav-item ${view === "video" ? "active" : ""}" data-view="video" ${view === "video" ? 'aria-current="page"' : ""}>${icon("filming")}<span>Video</span></button>`;
+// Một mục điều hướng; mục đang mở có "viên" nền riêng để hiệu ứng chuyển màn trượt nó sang mục mới.
+function navItem(target, label, ic, badge = "") {
+  const on = view === target;
+  return `<button class="nav-item ${on ? "active" : ""}" data-view="${target}" ${on ? 'aria-current="page"' : ""}>${on ? '<i class="nav-pill" aria-hidden="true"></i>' : ""}${icon(ic)}<span>${label}</span>${badge}</button>`;
 }
+function nav(mobile = false) {
+  return (
+    (mobile ? navItem("home", "Hôm nay", "home") : "") +
+    STAGES.map((s, i) => navItem(s, ["Ý tưởng", "Kịch bản", "Hoàn thiện", "Đã đăng"][i], s, `<b>${count(s)}</b>`)).join("") +
+    navItem("video", "Video", "filming")
+  );
+}
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
+const MOD = isMac ? "⌘" : "Ctrl";
+const SECTION = {
+  home: "Hôm nay",
+  ideas: "Kho ý tưởng",
+  script: "Lên kịch bản",
+  editing: "Hoàn thiện",
+  published: "Đã xuất bản",
+  video: "Kho Video",
+  board: "Bảng công đoạn",
+  research: "Nghiên cứu",
+  archive: "Lưu trữ",
+  trash: "Thùng rác",
+};
 function status() {
   const dirty = records.filter((r) => r.dirty).length,
     conflicts = records.filter((r) => r.conflict).length;
@@ -254,14 +303,22 @@ initResearch({
   onImported: async () => {
     await sync();
     await reload();
+    homeWeekly.at = 0;
     document.querySelector(".sidebar nav").innerHTML = nav();
-    document.querySelector(".mobile-nav").innerHTML = nav();
+    document.querySelector(".mobile-nav").innerHTML = nav(true);
   },
 });
 function render() {
   closeLibrary?.();
   closeLibrary = undefined;
-  app.innerHTML = `<aside class="sidebar"><a class="brand" href="./"><span class="brand-mark">${icon(publishedIcon())}</span><span class="brand-text"><span class="brand-name">Super Content</span><span class="brand-sub">Xưởng nội dung Champion</span></span></a><div class="nav-caption">Mỗi tuần</div><div class="side-weekly"><button data-view="research" class="nav-item ${view === "research" ? "active" : ""}" ${view === "research" ? 'aria-current="page"' : ""}>${icon("search")}<span>Nghiên cứu YouTube</span></button></div><div class="nav-caption">Sản xuất</div><div class="side-board"><button data-view="board" class="nav-item ${view === "board" ? "active" : ""}" ${view === "board" ? 'aria-current="page"' : ""}>${icon("board")}<span>Bảng công đoạn</span></button></div><nav aria-label="Công đoạn sản xuất">${nav()}</nav><div class="nav-caption">Lưu giữ</div><div class="side-extra"><button data-view="archive" class="nav-item ${view === "archive" ? "active" : ""}">${icon("archive")}<span>Lưu trữ</span><b>${count("archive")}</b></button><button data-view="trash" class="nav-item ${view === "trash" ? "active" : ""}">${icon("trash")}<span>Thùng rác</span><b>${count("trash")}</b></button></div><div class="side-theme">${themeSwitch()}</div><div class="side-bottom"><span class="avatar">${user ? "SC" : "T"}</span><div><strong>${user ? "Tài khoản của bạn" : "Không gian trải nghiệm"}</strong><small>${e(user?.email || "Dữ liệu trên thiết bị này")}</small></div></div></aside><main><header class="topbar"><span class="breadcrumb">Super Content</span><div class="workspace-sync"><span class="status-dot" aria-hidden="true"></span><span data-status>${e(status())}</span></div><button class="research-shortcut" data-view="research" aria-label="Nghiên cứu" ${view === "research" ? 'aria-current="page"' : ""}>${icon("search")}<span>Nghiên cứu</span></button><details class="utility-dropdown"><summary aria-label="Lưu trữ và Thùng rác" title="Lưu trữ và Thùng rác">${icon("utilities")}</summary><div class="utility-popover"><button type="button" data-view="archive">${icon("archive")}<span>Lưu trữ</span><b>${count("archive")}</b></button><button type="button" data-view="trash">${icon("trash")}<span>Thùng rác</span><b>${count("trash")}</b></button></div></details><button class="icon-button" data-action="settings" aria-label="Cài đặt">${icon("settings")}</button></header><div class="local-notice" role="status" hidden><span data-status>${e(status())}</span><button type="button" data-action="sync">Thử đồng bộ lại</button></div><div id="content">${["research", "video"].includes(view) ? "" : editing ? editorHTML() : view === "board" ? boardHTML() : listHTML()}</div></main><button class="quick-record-button" type="button" data-action="quick-record" aria-label="Ghi ý tưởng nhanh" title="Ghi ý tưởng nhanh">${icon("mic")}</button><nav class="mobile-nav" aria-label="Công đoạn sản xuất">${nav()}</nav><div id="selection"></div>`;
+  try {
+    sessionStorage.setItem("sc-view", view);
+  } catch {}
+  // Máy bật giảm chuyển động thì không tạo hiệu ứng vào màn nào, kể cả loại rút còn 0,01 ms.
+  const entering = enterNext && motionOK();
+  enterNext = false;
+  if (!editing && focusMode) setFocus(false);
+  app.innerHTML = `<aside class="sidebar"><a class="brand" href="./"><span class="brand-mark">${icon(publishedIcon())}</span><span class="brand-text"><span class="brand-name">Super Content</span><span class="brand-sub">Xưởng nội dung Champion</span></span></a><button type="button" class="side-command" data-action="palette" aria-label="Tìm nhanh hoặc ra lệnh" aria-keyshortcuts="${isMac ? "Meta+K" : "Control+K"}">${icon("search")}<span>Tìm nhanh…</span><kbd>${MOD} K</kbd></button><div class="side-home">${navItem("home", "Hôm nay", "home")}</div><div class="nav-caption">Mỗi tuần</div><div class="side-weekly">${navItem("research", "Nghiên cứu YouTube", "radar")}</div><div class="nav-caption">Sản xuất</div><div class="side-board">${navItem("board", "Bảng công đoạn", "board")}</div><nav aria-label="Công đoạn sản xuất">${nav()}</nav><div class="nav-caption">Lưu giữ</div><div class="side-extra">${navItem("archive", "Lưu trữ", "archive", `<b>${count("archive")}</b>`)}${navItem("trash", "Thùng rác", "trash", `<b>${count("trash")}</b>`)}</div><div class="side-theme">${themeSwitch()}</div><div class="side-bottom"><span class="avatar">${user ? "SC" : "T"}</span><div><strong>${user ? "Tài khoản của bạn" : "Không gian trải nghiệm"}</strong><small>${e(user?.email || "Dữ liệu trên thiết bị này")}</small></div></div></aside><main><header class="topbar"><button type="button" class="topbar-mark" data-go="home" aria-label="Về màn Hôm nay">${icon(publishedIcon())}</button><span class="breadcrumb">Super Content</span><span class="crumb-current" aria-hidden="true">${SECTION[view] || ""}</span><div class="workspace-sync"><span class="status-dot" aria-hidden="true"></span><span data-status>${e(status())}</span></div><button type="button" class="palette-button" data-action="palette" aria-label="Tìm nhanh" aria-keyshortcuts="${isMac ? "Meta+K" : "Control+K"}">${icon("search")}<span>Tìm nhanh</span><kbd>${MOD} K</kbd></button><button class="research-shortcut" data-view="research" aria-label="Nghiên cứu" ${view === "research" ? 'aria-current="page"' : ""}>${icon("radar")}<span>Nghiên cứu</span></button><details class="utility-dropdown"><summary aria-label="Lưu trữ và Thùng rác" title="Lưu trữ và Thùng rác">${icon("utilities")}</summary><div class="utility-popover"><button type="button" data-view="archive">${icon("archive")}<span>Lưu trữ</span><b>${count("archive")}</b></button><button type="button" data-view="trash">${icon("trash")}<span>Thùng rác</span><b>${count("trash")}</b></button></div></details><button class="icon-button" data-action="settings" aria-label="Cài đặt">${icon("settings")}</button></header><div class="local-notice" role="status" hidden><span data-status>${e(status())}</span><button type="button" data-action="sync">Thử đồng bộ lại</button></div><div id="content" data-view-name="${view}"${entering ? " data-enter" : ""}>${["research", "video"].includes(view) ? "" : editing ? editorHTML() : view === "home" ? homeContent() : view === "board" ? boardHTML() : listHTML()}</div></main><button class="quick-record-button" type="button" data-action="quick-record" aria-label="Ghi ý tưởng nhanh" title="Ghi ý tưởng nhanh">${icon("mic")}</button><nav class="mobile-nav" aria-label="Công đoạn sản xuất">${nav(true)}</nav><div id="selection"></div>`;
   if (view === "research") showResearch(document.querySelector("#content"));
   else if (view === "video") {
     const host = document.querySelector("#content");
@@ -273,19 +330,136 @@ function render() {
       }
     }).catch(() => { if (host.isConnected) host.textContent = "Không mở được Kho Video."; });
   }
-  else if (!editing && view !== "board") renderRows();
   else if (editing) {
     bindEditor();
     showProvenance();
     if (editorImages.id === editing && editorImages.store) renderEditorImages();
     else void loadEditorImages();
-  }
+  } else if (view === "home") mountHome(entering);
+  else if (view !== "board") renderRows();
   if (!editing && editorImages.store) {
     editorImages.store.release();
     editorImages = { id: null, store: null, items: [], loading: false, error: "" };
   }
   renderSelection();
   updateStatus();
+}
+// ---------- Màn Hôm nay ----------
+function homeContext() {
+  return {
+    now: new Date(),
+    videos: videos(),
+    weekly: homeWeekly.scope === scope ? homeWeekly : { status: "loading", topics: [], next: nextRun() },
+    current: continueItem(videos()),
+    spark: dailySpark(new Date(), sparkOffset),
+    remix,
+    balance: homeBalanceHTML(),
+  };
+}
+function homeContent() {
+  return homeHTML(homeContext());
+}
+function homeBalanceHTML() {
+  const b = circleBalance(videos(), coreTarget);
+  if (!b.total) return "";
+  const tagged = b.core + b.adjacent,
+    pct = tagged ? b.corePct : 0;
+  const advice = !tagged
+    ? "Chưa ý tưởng nào được gắn vòng khán giả."
+    : b.need
+      ? `Cần thêm ${b.need.count} ý tưởng ${CIRCLE_LABEL[b.need.circle].toLowerCase()} để về ${b.target}/${100 - b.target}.`
+      : "Đang đúng tỷ lệ mục tiêu.";
+  return `<section class="home-card home-balance" aria-labelledby="home-balance-title"><header><h2 id="home-balance-title">Vòng khán giả</h2><span class="muted">lõi ${tagged ? pct : 0}% · mục tiêu ${b.target}%</span></header><div class="meter" role="img" aria-label="Vòng lõi ${pct}%, mục tiêu ${b.target}%"><span class="meter-core" style="--w:${pct}%"></span><i class="meter-target" style="left:${b.target}%"></i></div><p class="${b.need ? "warn-text" : "muted"}">${advice}</p><button type="button" class="link-button" data-go="ideas">Cân lại trong Kho ý tưởng ${icon("arrow")}</button></section>`;
+}
+function mountHome(entering) {
+  if (entering) countUp(document.querySelectorAll(".pipeline-count"));
+  void loadHomeWeekly();
+}
+async function loadHomeWeekly() {
+  const owner = scope;
+  const fresh = homeWeekly.scope === owner && homeWeekly.status === "ready" && Date.now() - homeWeekly.at < 300000;
+  if (fresh) return;
+  if (homeWeekly.scope !== owner) homeWeekly = { scope: owner, status: "loading", topics: [], next: nextRun(), at: 0 };
+  const token = ++homeLoad;
+  try {
+    const data = await loadResearch(user);
+    if (token !== homeLoad || scope !== owner) return;
+    const proposals = data.proposals || [];
+    homeWeekly = { scope: owner, status: "ready", topics: weeklyTopics(proposals, latestWeekly(proposals)), next: nextRun(), at: Date.now() };
+  } catch {
+    if (token !== homeLoad || scope !== owner) return;
+    homeWeekly = { ...homeWeekly, scope: owner, status: "error", next: nextRun(), at: Date.now() };
+  }
+  if (view !== "home" || editing) return;
+  const weekly = document.querySelector("#home-weekly"),
+    brief = document.querySelector("#home-brief");
+  if (weekly) weekly.innerHTML = topicCards(homeWeekly);
+  if (brief && !brief.contains(document.activeElement)) brief.innerHTML = homeBriefHTML(homeContext());
+}
+// Tia lửa: đổi câu hỏi tại chỗ, không dựng lại cả màn.
+function nextSpark() {
+  sparkOffset++;
+  const card = document.querySelector(".spark-card");
+  if (!card) return;
+  const holder = document.createElement("div");
+  holder.innerHTML = sparkHTML(dailySpark(new Date(), sparkOffset));
+  const fresh = holder.firstElementChild;
+  fresh.classList.add("is-new");
+  card.replaceWith(fresh);
+  fresh.querySelector('[data-action="spark-next"]')?.focus();
+}
+// Mượn khung: quay nhanh vài khung như máy đánh chữ rồi dừng ở khung mới.
+let remixTimer;
+function nextRemix() {
+  remix = remixTitle();
+  const stage = document.querySelector(".remix-stage");
+  if (!stage) return;
+  const frame = stage.querySelector(".remix-frame"),
+    title = stage.querySelector(".remix-title");
+  clearInterval(remixTimer);
+  if (!motionOK()) {
+    frame.textContent = remix.frame;
+    title.textContent = remix.title;
+    return;
+  }
+  let spins = 0;
+  stage.classList.remove("is-landed");
+  stage.classList.add("is-rolling");
+  remixTimer = setInterval(() => {
+    if (++spins < 9 && stage.isConnected) {
+      const draft = remixTitle();
+      frame.textContent = draft.frame;
+      title.textContent = draft.title;
+      return;
+    }
+    clearInterval(remixTimer);
+    frame.textContent = remix.frame;
+    title.textContent = remix.title;
+    stage.classList.remove("is-rolling");
+    void stage.offsetWidth;
+    stage.classList.add("is-landed");
+  }, 55);
+}
+// Chế độ tập trung khi viết: ẩn mọi thứ trừ trang viết.
+// Chuyển màn: dựng màn mới trong một lần chuyển cảnh rồi đưa về đầu trang
+// (hoặc về đúng chỗ cũ khi quay lại danh sách), để không mở ra giữa chừng.
+let listScroll = { view: "", y: 0 };
+function navigate(y = 0) {
+  enterNext = true;
+  withTransition(() => {
+    render();
+    window.scrollTo({ top: y, behavior: "instant" });
+  });
+}
+
+function setFocus(on) {
+  focusMode = on;
+  document.documentElement.classList.toggle("focus-mode", on);
+  const button = document.querySelector('[data-action="focus"]');
+  if (button) {
+    button.setAttribute("aria-pressed", String(on));
+    button.innerHTML = `${icon(on ? "unfocus" : "focus")}<span>${on ? "Thoát tập trung" : "Tập trung"}</span>`;
+  }
 }
 function publishedIcon() {
   return "published";
@@ -300,18 +474,18 @@ function boardHTML() {
     const label = ["Ý tưởng", "Kịch bản", "Hoàn thiện", "Đã đăng"][i];
     const shown = list.slice(0, 12);
     const words = (t) => (t?.trim() ? t.trim().split(/\s+/).length : 0);
-    return `<section class="board-column" aria-label="${label}"><header class="board-column-head"><h2>${label}</h2><span class="board-count">${list.length}</span><button type="button" class="board-list-link" data-view="${stage}" aria-label="Xem danh sách ${label}">Danh sách ${icon("arrow")}</button></header><div class="board-lane">${
+    return `<section class="board-column stage-${stage}" aria-label="${label}"><header class="board-column-head"><h2>${label}</h2><span class="board-count">${list.length}</span><button type="button" class="board-list-link" data-go="${stage}" aria-label="Xem danh sách ${label}">Danh sách ${icon("arrow")}</button></header><div class="board-lane" data-drop="${stage}">${
       shown.length
         ? shown
             .map(
               (v) =>
-                `<button type="button" class="board-card" data-open="${v.id}" data-stage="${stage}"><strong>${e(v.title || "Ý tưởng chưa có tiêu đề")}</strong><span class="board-snippet">${e((v.notes || v.script || "").slice(0, 140) || "Chưa có nội dung")}</span><span class="board-meta">${v.script?.trim() ? `<span class="tag ready">${words(v.script).toLocaleString("vi-VN")} chữ kịch bản</span>` : ""}<span>${date(v.updated_at || v.created_at)}</span></span></button>`,
+                `<button type="button" class="board-card" data-open="${v.id}" data-stage="${stage}" draggable="true"><strong>${e(v.title || "Ý tưởng chưa có tiêu đề")}</strong><span class="board-snippet">${e(snippet(v.notes || v.script, 140) || "Chưa có nội dung")}</span><span class="board-meta">${v.script?.trim() ? `<span class="tag ready">${words(v.script).toLocaleString("vi-VN")} chữ kịch bản</span>` : ""}${stage === "ideas" && circleOf(v) ? `<span class="tag circle-tag circle-${circleOf(v)}">${CIRCLE_LABEL[circleOf(v)]}</span>` : ""}<span>${e(relativeTime(v.updated_at || v.created_at))}</span></span></button>`,
             )
-            .join("") + (list.length > shown.length ? `<button type="button" class="board-more" data-view="${stage}">Xem thêm ${list.length - shown.length} mục</button>` : "")
+            .join("") + (list.length > shown.length ? `<button type="button" class="board-more" data-go="${stage}">Xem thêm ${list.length - shown.length} mục</button>` : "")
         : `<p class="board-empty">${stage === "ideas" ? "Chưa có ý tưởng. Bấm Thêm ý tưởng hoặc nút micro để ghi nhanh." : stage === "published" ? "Video đã đăng sẽ hiện ở đây." : "Chưa có mục nào ở công đoạn này."}</p>`
     }</div></section>`;
   }).join("");
-  return `<section class="page-heading production-heading board-heading"><div><span class="eyebrow">Sản xuất</span><h1>Bảng công đoạn</h1><p>Mọi ý tưởng từ lúc có đến lúc đăng, nhìn trên một màn hình. Bấm vào thẻ để mở, bấm Danh sách để chọn nhiều mục và chuyển công đoạn.</p></div><button class="primary" data-action="add">${icon("plus")} Thêm ý tưởng</button></section><div class="board">${columns}</div>`;
+  return `<section class="page-heading production-heading board-heading"><div><span class="eyebrow">Sản xuất</span><h1>Bảng công đoạn</h1><p>Mọi ý tưởng từ lúc có đến lúc đăng, nhìn trên một màn hình. Kéo thẻ sang cột khác để chuyển công đoạn, bấm vào thẻ để mở.</p></div><button class="primary" data-action="add">${icon("plus")} Thêm ý tưởng</button></section><div class="board">${columns}</div>`;
 }
 function listHTML() {
   const i = STAGES.indexOf(view);
@@ -367,12 +541,28 @@ function renderRows() {
   const list = rows(),
     container = document.querySelector("#rows");
   if (!container) return;
+  const now = Date.now();
+  const stageList = STAGES.includes(view);
   container.innerHTML = list.length
     ? list
-        .map(
-          (v) =>
-            `<article class="video-row ${selected.has(v.id) ? "selected" : ""}"><label class="row-selector"><input type="checkbox" class="row-check" data-id="${v.id}" aria-label="Chọn ${e(v.title)}" ${selected.has(v.id) ? "checked" : ""}></label><button class="video-main" data-open="${v.id}"><strong>${e(v.title || "Ý tưởng chưa có tiêu đề")}</strong><span>${e((v.notes || v.script)?.slice(0, 90) || "Chưa có nội dung")}</span></button>${view === "ideas" && circleOf(v) ? `<span class="tag circle-tag circle-${circleOf(v)}">${CIRCLE_LABEL[circleOf(v)]}</span>` : ""}${view === "ideas" && fromResearch(v) ? '<span class="tag origin-tag">Nghiên cứu</span>' : ""}<span class="tag ${v.script ? "ready" : ""}">${view === "script" ? (v.script ? "Đang viết" : "Chưa viết") : e(LABELS[STAGES.indexOf(displayStage(v.stage))])}</span></article>`,
-        )
+        .map((v, i) => {
+          const stage = displayStage(v.stage),
+            text = stage === "ideas" ? v.notes : v.script || v.notes,
+            words = wordCount(stage === "ideas" ? v.notes : v.script),
+            source = fromResearch(v) ? researchMeta(v) : null,
+            meta = [
+              `<time datetime="${e(v.updated_at || v.created_at)}">${e(relativeTime(v.updated_at || v.created_at, now))}</time>`,
+              words ? `<span>${words.toLocaleString("vi-VN")} chữ${stage !== "ideas" ? ` · ${speakingTime(words)}` : ""}</span>` : "",
+              source?.source ? `<span class="row-source">${e(source.source)}</span>` : "",
+            ].filter(Boolean).join("");
+          const tags = [
+            view === "ideas" && circleOf(v) ? `<span class="tag circle-tag circle-${circleOf(v)}">${CIRCLE_LABEL[circleOf(v)]}</span>` : "",
+            view === "ideas" && fromResearch(v) ? '<span class="tag origin-tag">Nghiên cứu</span>' : "",
+            view === "script" ? `<span class="tag status-tag ${v.script ? "ready" : ""}">${v.script ? "Đang viết" : "Chưa viết"}</span>` : "",
+            !stageList ? `<span class="tag stage-tag stage-${stage}">${e(LABELS[STAGES.indexOf(stage)])}</span>` : "",
+          ].join("");
+          return `<article class="video-row stage-${stage} ${selected.has(v.id) ? "selected" : ""}" style="--i:${Math.min(i, 14)}"><label class="row-selector"><input type="checkbox" class="row-check" data-id="${v.id}" aria-label="Chọn ${e(v.title)}" ${selected.has(v.id) ? "checked" : ""}></label><button class="video-main" data-open="${v.id}"><strong>${e(v.title || "Ý tưởng chưa có tiêu đề")}</strong><span class="row-snippet">${e(snippet(text, 160) || "Chưa có nội dung")}</span><span class="row-meta">${meta}</span></button>${tags ? `<span class="row-tags">${tags}</span>` : ""}</article>`;
+        })
         .join("")
     : `<div class="empty"><span class="empty-icon">${icon(view)}</span><h2>${search ? "Không tìm thấy nội dung" : "Chưa có video ở đây"}</h2><p>${search ? "Thử tìm bằng từ khóa khác." : view === "ideas" ? "Ghi lại nội dung ý tưởng; AI có thể gợi ý tiêu đề sau." : "Video sẽ xuất hiện khi bạn chuyển đến công đoạn này."}</p>${view === "ideas" && !search ? '<button class="primary" data-action="add">+ Thêm ý tưởng đầu tiên</button>' : ""}</div>`;
   document.querySelector("#result-count").textContent = `${list.length} video`;
@@ -386,7 +576,7 @@ function renderSelection() {
   const n = selected.size,
     i = STAGES.indexOf(view);
   const quickButton = document.querySelector(".quick-record-button");
-  if (quickButton) quickButton.hidden = view !== "ideas" || !!editing || n > 0;
+  if (quickButton) quickButton.hidden = !["home", "ideas"].includes(view) || !!editing || n > 0;
   bar.innerHTML =
     n && !editing && view !== "research"
       ? `<div class="selection-bar"><span><b>${n}</b> đã chọn</span><button data-action="deselect">Bỏ chọn</button><div class="selection-actions">${view === "ideas" ? `<span class="circle-actions" role="group" aria-label="Gắn vòng khán giả"><button data-circle="core">Vòng lõi</button><button data-circle="adjacent">Vòng lân cận</button><button data-circle="">Bỏ vòng</button></span>` : ""}${i > 0 ? `<button data-move="${STAGES[i - 1]}" aria-label="Về ${LABELS[i - 1]}">${icon("back")} ${LABELS[i - 1]}</button>` : ""}${i >= 0 && i < STAGES.length - 1 ? `<button class="primary" data-move="${STAGES[i + 1]}">${`Chuyển sang ${LABELS[i + 1]}`} ${icon("arrow")}</button>` : ""}${view === "archive" || view === "trash" ? '<button class="primary" data-action="restore">Khôi phục</button>' : `<button data-action="archive">${icon("archive")} Lưu trữ</button>`}${view === "trash" ? '<button class="danger" data-action="purge">Xóa vĩnh viễn</button>' : `<button class="danger" data-action="delete">${icon("trash")} Xóa</button>`}</div></div>`
@@ -522,7 +712,7 @@ function modal(html) {
   dialog.setAttribute("aria-labelledby", "dialog-title");
   if (!dialog.open) dialog.showModal();
 }
-function addModal() {
+function addModal(prefill = {}) {
   modal({
     title: "Thêm ý tưởng",
     body: [
@@ -549,6 +739,16 @@ function addModal() {
   pendingImages.forEach((x) => URL.revokeObjectURL(x.url));
   pendingImages = [];
   renderPendingImages();
+  // Ý tưởng mở từ Tia lửa hoặc Mượn khung: điền sẵn, đặt con trỏ ở cuối để anh nói hoặc viết tiếp.
+  if (prefill.title || prefill.content) {
+    const form = dialog.querySelector("#add-form");
+    form.elements.title.value = prefill.title || "";
+    const content = form.elements.content;
+    content.value = prefill.content || "";
+    const target = prefill.focus === "title" ? form.elements.title : content;
+    target.focus();
+    target.setSelectionRange(target.value.length, target.value.length);
+  }
   dialog.querySelector("#add-form").onsubmit = async (ev) => {
     ev.preventDefault();
     // Preserve the currently visible interim words before saving the new idea.
@@ -622,6 +822,8 @@ function addModal() {
         added++;
       }
       dialog.close();
+      view = "ideas";
+      editing = null;
       render();
       scheduleSync();
       toast("Đã thêm " + added + " ý tưởng");
@@ -842,7 +1044,9 @@ function editorHTML() {
   const primaryField = isIdea ? "notes" : "script";
   const primaryId = isIdea ? "idea-content" : "script";
   const primaryText = v[primaryField] || "";
-  return `<section class="editor"><div class="editor-top"><button data-action="back">${icon("back")} Danh sách</button><span id="save-state" role="status">Đã lưu trên thiết bị</span></div><div class="editor-heading"><span class="eyebrow">${e(LABELS[STAGES.indexOf(displayStage(v.stage))])}</span><label class="sr-only" for="video-title">Tiêu đề video</label><input class="title-input" id="video-title" data-field="title" value="${e(v.title)}" placeholder="Tiêu đề (có thể để trống để AI gợi ý)">${isIdea ? '<div class="title-ai-tools"><button type="button" data-action="suggest-title">Nghiên cứu & gợi ý 3 tiêu đề</button><small id="title-suggestion-status" role="status"></small></div><div id="title-suggestions" class="title-suggestions" aria-live="polite"></div>' : ""}${isIdea && !primaryText.trim() && v.title.trim().length > 110 ? '<button type="button" data-action="move-title-to-content">Chuyển phần ghi nhầm ở tiêu đề xuống nội dung</button>' : ""}</div><div class="editor-grid"><div class="script-panel panel"><div class="script-toolbar"><h2>${isIdea ? "Nội dung ý tưởng" : "Nội dung kịch bản"}</h2>${isIdea ? "" : '<button type="button" data-action="script-bold" aria-label="In đậm đoạn đã chọn"><strong>B</strong></button>'}<span id="word-count">${primaryText.trim() ? primaryText.trim().split(/\s+/).length : 0} từ</span><button type="button" class="copy-all" data-action="copy-all" title="Sao chép tiêu đề, nội dung, nguồn và ảnh của mục này">${icon("copy")} Sao chép toàn bộ</button></div>${isIdea ? "" : '<div class="prompter-actions"><button class="primary" type="button" data-action="record-prompter">Quay với Prompter</button><button type="button" data-action="read-prompter">Nhắc chữ không camera</button></div>'}<div class="${isIdea ? "idea-writing-area" : "script-writing-area"}"><textarea id="${primaryId}" data-field="${primaryField}" placeholder="${isIdea ? "Nói hoặc viết toàn bộ ý tưởng ở đây. Chạm micro góc dưới để đọc thành chữ…" : "Bắt đầu câu chuyện của bạn…"}" aria-label="${isIdea ? "Nội dung ý tưởng" : "Nội dung kịch bản"}">
+  const words = wordCount(primaryText);
+  return `<section class="editor stage-${displayStage(v.stage)}"><div class="editor-top"><button data-action="back">${icon("back")} Danh sách</button><span id="save-state" role="status">Đã lưu trên thiết bị</span><button type="button" class="focus-toggle" data-action="focus" aria-pressed="${focusMode}" title="Ẩn mọi thứ trừ trang viết (Esc để thoát)">${icon(focusMode ? "unfocus" : "focus")}<span>${focusMode ? "Thoát tập trung" : "Tập trung"}</span></button></div><div class="editor-heading"><span class="eyebrow"><i class="stage-dot" aria-hidden="true"></i>${e(LABELS[STAGES.indexOf(displayStage(v.stage))])}</span><label class="sr-only" for="video-title">Tiêu đề video</label><textarea class="title-input" id="video-title" data-field="title" rows="1" data-voice-bound="true" enterkeyhint="done" placeholder="Tiêu đề (có thể để trống để AI gợi ý)">
+${e(v.title)}</textarea>${isIdea ? '<div class="title-ai-tools"><button type="button" data-action="suggest-title">Nghiên cứu & gợi ý 3 tiêu đề</button><small id="title-suggestion-status" role="status"></small></div><div id="title-suggestions" class="title-suggestions" aria-live="polite"></div>' : ""}${isIdea && !primaryText.trim() && v.title.trim().length > 110 ? '<button type="button" data-action="move-title-to-content">Chuyển phần ghi nhầm ở tiêu đề xuống nội dung</button>' : ""}</div><div class="editor-grid"><div class="script-panel panel"><div class="script-toolbar"><h2>${isIdea ? "Nội dung ý tưởng" : "Nội dung kịch bản"}</h2>${isIdea ? "" : '<button type="button" data-action="script-bold" aria-label="In đậm đoạn đã chọn"><strong>B</strong></button>'}<span id="word-count">${words} từ</span><span id="speak-time">${isIdea ? "" : speakingTime(words)}</span><button type="button" class="copy-all" data-action="copy-all" title="Sao chép tiêu đề, nội dung, nguồn và ảnh của mục này">${icon("copy")} Sao chép toàn bộ</button></div>${isIdea ? "" : '<div class="prompter-actions"><button class="primary" type="button" data-action="record-prompter">Quay với Prompter</button><button type="button" data-action="read-prompter">Nhắc chữ không camera</button></div>'}<div class="${isIdea ? "idea-writing-area" : "script-writing-area"}"><textarea id="${primaryId}" data-field="${primaryField}" placeholder="${isIdea ? "Nói hoặc viết toàn bộ ý tưởng ở đây. Chạm micro góc dưới để đọc thành chữ…" : "Bắt đầu câu chuyện của bạn…"}" aria-label="${isIdea ? "Nội dung ý tưởng" : "Nội dung kịch bản"}">
 ${e(primaryText)}</textarea>${isIdea ? `<div class="idea-next-row"><button class="primary idea-next-stage" type="button" data-action="idea-to-script">Chuyển sang Kịch bản ${icon("arrow")}</button></div>` : ""}</div>${imagesSection()}</div><aside class="details panel"><h2>Thông tin</h2>${referenceEditor(v.source_url)}${isIdea ? (v.script?.trim() ? field("Kịch bản đã soạn", "script", v.script, "textarea") : "") : field("Ghi chú ý tưởng", "notes", v.notes, "textarea")}<details class="details-expand" ${v.postproduction_notes?.trim() ? "open" : ""}><summary>Ghi chú hậu kỳ</summary>${field("", "postproduction_notes", v.postproduction_notes, "textarea")}</details><small class="details-created">Ngày tạo: ${date(v.created_at)}</small></aside></div></section>`;
 }
 // ---------- Ảnh đính kèm và sao chép toàn bộ ----------
@@ -1100,7 +1304,31 @@ document.addEventListener("drop", (ev) => {
 function field(label, key, value, type) {
   return `<label class="field">${label}${type === "textarea" ? `<textarea data-field="${key}" rows="3">${e(value)}</textarea>` : `<input data-field="${key}" type="${type}" value="${e(value)}" placeholder="${type === "url" ? "https://…" : ""}">`}</label>`;
 }
+// Tiêu đề là ô nhiều dòng tự giãn: tiêu đề dài trên iPhone hiện đủ, không bị cắt.
+function fitTitle(el) {
+  el.style.height = "auto";
+  el.style.height = `${el.scrollHeight}px`;
+}
 function bindEditor() {
+  const title = document.querySelector("#video-title");
+  if (title) {
+    // Đăng ký trước bộ lưu chung để tiêu đề luôn là một dòng khi được lưu.
+    title.addEventListener("input", () => {
+      if (/[\r\n]/.test(title.value)) {
+        const at = title.selectionStart;
+        title.value = title.value.replace(/\s*[\r\n]+\s*/g, " ");
+        title.setSelectionRange(Math.min(at, title.value.length), Math.min(at, title.value.length));
+      }
+      fitTitle(title);
+    });
+    title.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      document.querySelector("#idea-content, #script")?.focus();
+    });
+    fitTitle(title);
+    requestAnimationFrame(() => title.isConnected && fitTitle(title));
+  }
   const referenceInput = document.querySelector("#reference-input");
   referenceInput?.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
@@ -1114,9 +1342,12 @@ function bindEditor() {
         key = input.dataset.field,
         value = input.value;
       document.querySelector("#save-state").textContent = "Đang lưu…";
-      if (input.id === "script" || input.id === "idea-content")
-        document.querySelector("#word-count").textContent =
-          `${value.trim() ? value.trim().split(/\s+/).length : 0} từ`;
+      if (input.id === "script" || input.id === "idea-content") {
+        const n = wordCount(value);
+        document.querySelector("#word-count").textContent = `${n} từ`;
+        const speak = document.querySelector("#speak-time");
+        if (speak && input.id === "script") speak.textContent = speakingTime(n);
+      }
       enqueue(id, {
         [key]:
           key === "published_at"
@@ -1457,6 +1688,8 @@ async function changeSession(session) {
   await writeChain.catch(() => {});
   const newUser = session?.user || null;
   if (newUser?.id === user?.id && generation) return;
+  // Lần đầu mở app thì giữ màn đã khôi phục; đổi tài khoản thì về màn Hôm nay.
+  const firstOpen = generation === 0;
   generation++;
   closeRecorder?.();
   closeLibrary?.();
@@ -1467,8 +1700,9 @@ async function changeSession(session) {
   selected.clear();
   editing = null;
   search = "";
-  view = "ideas";
+  if (!firstOpen) view = "home";
   syncMessage = "";
+  homeWeekly = { scope: null, status: "idle", topics: [], next: nextRun(), at: 0 };
   await reload();
   if (dialog.open) dialog.close();
   render();
@@ -1519,26 +1753,27 @@ document.addEventListener("click", async (ev) => {
         );
       renderRows();
       renderSelection();
-    } else if (b.dataset.view) {
+    } else if (b.dataset.view || b.dataset.go) {
       await voice.stopInline();
       await writeChain;
-      view = b.dataset.view;
+      view = b.dataset.view || b.dataset.go;
       editing = null;
       selected.clear();
       search = "";
       origin = "";
-      if (view === "ideas") void loadTarget();
+      if (view === "ideas" || view === "home") void loadTarget();
       dialog.close();
-      render();
+      navigate();
     } else if (b.dataset.themeChoice) {
       setTheme(b.dataset.themeChoice);
     } else if (b.dataset.open) {
       await voice.stopInline();
       await writeChain;
+      listScroll = { view, y: window.scrollY };
       if (b.dataset.stage) view = b.dataset.stage;
       editing = b.dataset.open;
       selected.clear();
-      render();
+      navigate();
     } else if (b.dataset.circle !== undefined) await tagCircle(b.dataset.circle);
     else if (b.dataset.move) await move(b.dataset.move);
     else if (b.dataset.scale) {
@@ -1572,6 +1807,26 @@ document.addEventListener("click", async (ev) => {
       switch (b.dataset.action) {
         case "add":
           addModal();
+          break;
+        case "palette":
+          palette.open();
+          break;
+        case "focus":
+          setFocus(!focusMode);
+          break;
+        case "spark-next":
+          nextSpark();
+          break;
+        case "spark-write": {
+          const spark = dailySpark(new Date(), sparkOffset);
+          addModal({ content: `Tia lửa · ${spark.pillar}: ${spark.text}\nTrụ cột: ${spark.pillar}\n\n` });
+          break;
+        }
+        case "remix-next":
+          nextRemix();
+          break;
+        case "remix-save":
+          addModal({ title: remix.title, content: `Khung gốc: ${remix.frame}\n\n`, focus: "title" });
           break;
         case "quick-record": {
           if (!user) {
@@ -1673,7 +1928,7 @@ document.addEventListener("click", async (ev) => {
           await voice.stopInline();
           await writeChain;
           editing = null;
-          render();
+          navigate(listScroll.view === view ? listScroll.y : 0);
           break;
         case "deselect":
           selected.clear();
@@ -1723,13 +1978,110 @@ document.addEventListener("click", async (ev) => {
     toast(`Không thể hoàn tất: ${err.message}`);
   }
 });
+// ---------- Bảng lệnh ----------
+function paletteItems() {
+  const go = (label, target, ic, hint, keywords = "") => ({ group: "Đi tới", label, icon: ic, hint, keywords: `${target} ${keywords}`, attrs: `data-view="${target}"` });
+  const live = videos()
+    .filter((v) => STAGES.some((s) => visible(v, s)))
+    .sort((a, b) => String(b.updated_at || b.created_at).localeCompare(String(a.updated_at || a.created_at)));
+  const theme = currentTheme() === "dark" ? "light" : "dark";
+  return [
+    { group: "Thao tác", label: "Thêm ý tưởng", icon: "plus", attrs: 'data-action="add"', keywords: "moi tao" },
+    { group: "Thao tác", label: "Ghi ý tưởng bằng giọng nói", icon: "mic", attrs: 'data-action="quick-record"', keywords: "micro ghi am noi" },
+    { group: "Thao tác", label: "Tia lửa: trả lời câu hỏi hôm nay thành ý tưởng", icon: "flame", attrs: 'data-action="spark-write"', keywords: "cau chuyen goi y" },
+    ...(editing ? [{ group: "Thao tác", label: focusMode ? "Thoát chế độ tập trung" : "Viết ở chế độ tập trung", icon: focusMode ? "unfocus" : "focus", attrs: 'data-action="focus"', keywords: "tap trung viet" }] : []),
+    { group: "Thao tác", label: theme === "dark" ? "Chuyển sang giao diện tối" : "Chuyển sang giao diện sáng", icon: theme === "dark" ? "moon" : "sun", attrs: `data-theme-choice="${theme}"`, keywords: "giao dien mau theme" },
+    { group: "Thao tác", label: "Cài đặt", icon: "settings", attrs: 'data-action="settings"', keywords: "tai khoan dong bo co chu" },
+    go("Hôm nay", "home", "home", "Tuần này làm gì", "trang chu ban tin"),
+    go("Kho ý tưởng", "ideas", "ideas", `${count("ideas")} ý tưởng`),
+    go("Lên kịch bản", "script", "script", `${count("script")} kịch bản`),
+    go("Hoàn thiện", "editing", "editing", `${count("editing")} video`),
+    go("Đã xuất bản", "published", "published", `${count("published")} video`),
+    go("Bảng công đoạn", "board", "board", "Kéo thả giữa các công đoạn"),
+    go("Nghiên cứu YouTube", "research", "radar", "Đề xuất tuần, tự nghiên cứu, kênh theo dõi"),
+    go("Kho Video", "video", "filming", "Các bản quay từ Prompter"),
+    go("Lưu trữ", "archive", "archive", `${count("archive")} mục`),
+    go("Thùng rác", "trash", "trash", `${count("trash")} mục`),
+    ...live.map((v, i) => {
+      const stage = displayStage(v.stage);
+      return {
+        group: i < 5 ? "Gần đây" : "Ý tưởng và kịch bản",
+        label: v.title || "Ý tưởng chưa có tiêu đề",
+        hint: `${STAGE_NAMES[stage]} · ${relativeTime(v.updated_at || v.created_at)}`,
+        icon: stage,
+        keywords: `${v.notes || ""} ${v.script || ""}`,
+        attrs: `data-open="${e(v.id)}" data-stage="${stage}"`,
+        searchOnly: i >= 5,
+      };
+    }),
+  ];
+}
+const palette = createPalette({ items: paletteItems, icon });
 document.addEventListener("keydown", (ev) => {
+  const typing = ev.target.closest?.("input, textarea, select, [contenteditable='true']");
+  const otherModal = document.querySelector("dialog[open]:not(#palette)");
+  if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === "k") {
+    if (otherModal) return;
+    ev.preventDefault();
+    palette.toggle();
+    return;
+  }
+  if (ev.key === "/" && !typing && !ev.metaKey && !ev.ctrlKey && !otherModal && !palette.isOpen()) {
+    ev.preventDefault();
+    palette.open();
+    return;
+  }
   if (ev.key !== "Escape") return;
   const menu = document.querySelector(".utility-dropdown[open]");
   if (menu) {
     menu.removeAttribute("open");
     menu.querySelector("summary")?.focus();
+    return;
   }
+  if (focusMode && !otherModal && !palette.isOpen()) setFocus(false);
+});
+// ---------- Kéo thả trên Bảng công đoạn (máy tính) ----------
+const DRAG_TYPE = "application/x-super-content-id";
+document.addEventListener("dragstart", (ev) => {
+  const card = ev.target.closest?.(".board-card[data-open]");
+  if (!card || !ev.dataTransfer) return;
+  ev.dataTransfer.setData(DRAG_TYPE, card.dataset.open);
+  ev.dataTransfer.effectAllowed = "move";
+  card.classList.add("is-dragging");
+  document.querySelector(".board")?.classList.add("is-dragging");
+});
+document.addEventListener("dragend", () => {
+  document.querySelectorAll(".is-dragging, .is-drop-target").forEach((el) => el.classList.remove("is-dragging", "is-drop-target"));
+});
+document.addEventListener("dragover", (ev) => {
+  const lane = ev.target.closest?.("[data-drop]");
+  if (!lane || ![...(ev.dataTransfer?.types || [])].includes(DRAG_TYPE)) return;
+  ev.preventDefault();
+  ev.dataTransfer.dropEffect = "move";
+  document.querySelectorAll(".is-drop-target").forEach((el) => el !== lane && el.classList.remove("is-drop-target"));
+  lane.classList.add("is-drop-target");
+});
+document.addEventListener("drop", async (ev) => {
+  const lane = ev.target.closest?.("[data-drop]");
+  const id = ev.dataTransfer?.getData(DRAG_TYPE);
+  if (!lane || !id) return;
+  ev.preventDefault();
+  const stage = lane.dataset.drop,
+    current = videos().find((v) => v.id === id);
+  if (!current || displayStage(current.stage) === stage) return render();
+  try {
+    await enqueue(id, (v) => transition(v, stage));
+    scheduleSync();
+    withTransition(render);
+    toast(`Đã chuyển “${current.title || "Ý tưởng chưa có tiêu đề"}” sang ${LABELS[STAGES.indexOf(stage)]}`);
+  } catch {
+    toast("Không thể chuyển công đoạn. Vui lòng thử lại.");
+    render();
+  }
+});
+window.addEventListener("resize", () => {
+  const title = document.querySelector("#video-title");
+  if (title) fitTitle(title);
 });
 document.addEventListener("change", (ev) => {
   const el = ev.target;

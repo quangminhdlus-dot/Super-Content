@@ -1,0 +1,17 @@
+/*
+ * Thứ tự lớp: "legacy" là giao diện cũ (styles.css, editorial.css) cộng phần nền chung,
+ * "studio" là giao diện mới. Lớp sau thắng lớp trước mà không cần tăng độ đặc hiệu,
+ * nên mỗi thành phần mới chỉ cần viết đúng một lần; phần chức năng cũ
+ * (ẩn hiện, micro theo bàn phím, giảm chuyển động) vẫn giữ nhờ !important của lớp cũ.
+ * Máy nhắc chữ (prompter.css) và hộp ghi âm không nằm trong lớp nào nên giữ nguyên.
+ */
+@layer legacy, studio;
+@import "./styles.css" layer(legacy);
+@import "./editorial.css" layer(legacy);
+@import "./studio/base.css" layer(legacy);
+@import "./studio/tokens.css" layer(studio);
+@import "./studio/shell.css" layer(studio);
+@import "./studio/home.css" layer(studio);
+@import "./studio/production.css" layer(studio);
+@import "./studio/palette.css" layer(studio);
+@import "./studio/motion.css" layer(studio);

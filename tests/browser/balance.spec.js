@@ -52,6 +52,8 @@ test("idea bank shows the core/adjacent balance against 70/30 and ideas can be t
     db.close();
   });
   await page.reload();
+  // Mở app vào màn Hôm nay; thanh cân bằng nằm ở Kho ý tưởng.
+  await page.locator('[data-view="ideas"]:visible').click();
   const panel = page.locator(".balance-panel");
   await expect(panel).toContainText("mục tiêu 70/30");
   await expect(panel.locator(".balance-legend")).toContainText("Vòng lõi 1 (33%)");
