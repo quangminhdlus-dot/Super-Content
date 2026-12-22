@@ -34,7 +34,7 @@ import { cloud, fetchVideos, saveVideo } from "./cloud.js";
 import { initResearch, showResearch, resetResearch } from "./research/ui.js";
 import { provenance, extensionCode, apiConfigured, loadResearch } from "./research/client.js";
 import { latestWeekly, weeklyTopics, nextRun } from "./research/weekly-ui.js";
-import { homeHTML, homeBriefHTML, topicCards, sparkHTML, continueItem, STAGE_NAMES, relativeTime, snippet, researchMeta, wordCount, speakingTime } from "./home.js";
+import { homeHTML, homeBriefHTML, topicCards, sparkHTML, remixWeekHTML, weekFramesOf, continueItem, STAGE_NAMES, relativeTime, snippet, researchMeta, wordCount, speakingTime } from "./home.js";
 import { dailySpark, remixTitle } from "./creative.js";
 import { createPalette } from "./palette.js";
 import { motionOK, withTransition, countUp } from "./motion.js";
@@ -385,7 +385,8 @@ async function loadHomeWeekly() {
     const data = await loadResearch(user);
     if (token !== homeLoad || scope !== owner) return;
     const proposals = data.proposals || [];
-    homeWeekly = { scope: owner, status: "ready", topics: weeklyTopics(proposals, latestWeekly(proposals)), next: nextRun(), at: Date.now() };
+    const run = latestWeekly(proposals);
+    homeWeekly = { scope: owner, status: "ready", topics: weeklyTopics(proposals, run), runAt: run?.at || null, next: nextRun(), at: Date.now() };
   } catch {
     if (token !== homeLoad || scope !== owner) return;
     homeWeekly = { ...homeWeekly, scope: owner, status: "error", next: nextRun(), at: Date.now() };
@@ -395,6 +396,12 @@ async function loadHomeWeekly() {
     brief = document.querySelector("#home-brief");
   if (weekly) weekly.innerHTML = topicCards(homeWeekly);
   if (brief && !brief.contains(document.activeElement)) brief.innerHTML = homeBriefHTML(homeContext());
+  // Thẻ Mượn khung dựng trước khi bản tin tải xong: gắn "Khung tuần này" vào chỗ, không đụng nút đang bấm.
+  const stage = document.querySelector(".remix-card .remix-stage");
+  if (stage) {
+    stage.parentElement.querySelector(".remix-week")?.remove();
+    stage.insertAdjacentHTML("afterend", remixWeekHTML(weekFramesOf(homeWeekly.topics || [])));
+  }
 }
 // Tia lửa: đổi câu hỏi tại chỗ, không dựng lại cả màn.
 function nextSpark() {

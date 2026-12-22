@@ -47,6 +47,13 @@ export function greeting(date = new Date()) {
   if (h >= 13 && h < 18) return "Chào buổi chiều";
   return "Chào buổi tối";
 }
+// Lượt tuần cũ hơn 8 ngày nghĩa là lịch Chủ nhật đã lỡ. Cùng ngưỡng với màn Nghiên cứu
+// (weekly-ui.js), để hai màn không nói hai điều khác nhau về cùng một lượt.
+const STALE_MS = 8 * 86400000;
+export function weeklyStale(weekly = {}, now = Date.now()) {
+  const at = Date.parse(weekly.runAt || "");
+  return Number.isFinite(at) && now - at > STALE_MS;
+}
 const rtf =
   typeof Intl !== "undefined" && Intl.RelativeTimeFormat
     ? new Intl.RelativeTimeFormat("vi", { numeric: "auto" })
@@ -204,7 +211,7 @@ const FLAME =
   "M12 22c4.4 0 7-3 7-7 0-3.2-2-5.4-3.2-7.2C15 9.6 14 10.6 13 10.6 13 7.4 11.6 4.4 8.8 2c0 4.2-3.8 6.4-3.8 13 0 4 3 7 7 7z M12 22c-1.7 0-3-1.3-3-3.2 0-2 1.6-3 3-4.8 1.4 1.8 3 2.8 3 4.8 0 1.9-1.3 3.2-3 3.2z";
 const CIRCLE = { core: "Vòng lõi", adjacent: "Vòng lân cận" };
 
-export function topicCards(state) {
+export function topicCards(state, now = Date.now()) {
   if (state.status === "loading")
     return `<div class="home-topics is-loading" aria-busy="true">${[1, 2, 3]
       .map(
@@ -229,7 +236,17 @@ export function topicCards(state) {
         : `Lượt nghiên cứu tuần tự chạy ${esc(when)}. Trong lúc chờ, anh có thể tự nghiên cứu một chủ đề.`
     }</p><button type="button" data-go="research">Mở Nghiên cứu ${icon(ARROW)}</button></div></div>`;
   }
-  return `<ol class="home-topics">${topics
+  // Ghi rõ chủ đề lấy từ lượt ngày nào: lịch Chủ nhật lỡ thì anh không tưởng lầm chủ đề cũ là của tuần này.
+  const runAt = new Date(state.runAt || "");
+  const runDay = Number.isNaN(runAt.getTime())
+    ? ""
+    : `${runAt.getDate()}/${runAt.getMonth() + 1}`;
+  const runNote = !runDay
+    ? ""
+    : weeklyStale(state, now)
+      ? `<p class="home-run is-stale">Đây là chủ đề của lượt nghiên cứu ngày ${runDay}. Đã hơn 8 ngày chưa có lượt tuần mới, anh mở màn Nghiên cứu để chạy lượt tuần hoặc xem lịch chạy.</p>`
+      : `<p class="home-run">Từ lượt nghiên cứu ngày ${runDay}.</p>`;
+  return `${runNote}<ol class="home-topics">${topics
     .map(
       (t, i) =>
         `<li class="home-topic" style="--i:${i}"><button type="button" class="home-topic-hit" data-go="research" aria-label="Xem bằng chứng chủ đề ${esc(t.title)}"></button><div class="home-topic-top"><span class="home-topic-no">${String(i + 1).padStart(2, "0")}</span>${t.pillar ? `<span class="home-chip home-chip-pillar">${esc(t.pillar)}</span>` : ""}${t.circle ? `<span class="home-chip home-chip-${t.circle}">${CIRCLE[t.circle]}</span>` : ""}</div><h3>${esc(t.title)}</h3>${t.why ? `<p>${esc(t.why)}</p>` : ""}<div class="home-topic-meta"><span><b>${t.evidence}</b> video bằng chứng</span>${t.best ? `<span class="home-ratio">×${num(t.best)} <small>mức thường</small></span>` : ""}</div>${t.channels.length ? `<div class="home-topic-channels">${t.channels.map((c) => `<span>${esc(c)}</span>`).join("")}</div>` : ""}<span class="home-topic-go" aria-hidden="true">Xem bằng chứng ${icon(ARROW)}</span></li>`,
@@ -260,23 +277,30 @@ export function sparkHTML(spark) {
   return `<section class="home-card spark-card" aria-labelledby="spark-title"><header><h2 id="spark-title"><span class="spark-flame">${icon(FLAME)}</span>Tia lửa hôm nay</h2><span class="home-chip home-chip-pillar">${esc(spark.pillar)}</span></header><blockquote class="spark-text" aria-live="polite">${esc(spark.text)}</blockquote><p class="muted">Một câu chuyện thật của anh là nguyên liệu tốt nhất cho video Champion.</p><div class="card-actions"><button type="button" data-action="spark-next">${icon(SHUFFLE)} Câu khác</button><button type="button" class="primary-soft" data-action="spark-write">Trả lời thành ý tưởng ${icon(ARROW)}</button></div></section>`;
 }
 
+// Dựng riêng để app.js gắn vào thẻ khi bản tin tuần tải xong sau lần dựng đầu.
+export function remixWeekHTML(weekFrames = []) {
+  return weekFrames.length
+    ? `<div class="remix-week"><span>Khung tuần này</span>${weekFrames
+        .slice(0, 2)
+        .map((f) => `<em title="${esc(f.from)}">${esc(f.frame)}</em>`)
+        .join("")}</div>`
+    : "";
+}
 export function remixHTML(remix, weekFrames = []) {
-  return `<section class="home-card remix-card" aria-labelledby="remix-title"><header><h2 id="remix-title">Mượn khung tiêu đề</h2><span class="muted">Khung đang chạy ở kênh nước ngoài, viết lại cho Champion</span></header><div class="remix-stage" aria-live="polite"><span class="remix-frame">${esc(remix.frame)}</span><strong class="remix-title">${esc(remix.title)}</strong></div>${
-    weekFrames.length
-      ? `<div class="remix-week"><span>Khung tuần này</span>${weekFrames
-          .slice(0, 2)
-          .map((f) => `<em title="${esc(f.from)}">${esc(f.frame)}</em>`)
-          .join("")}</div>`
-      : ""
-  }<div class="card-actions"><button type="button" data-action="remix-next">${icon(SHUFFLE)} Quay khung khác</button><button type="button" class="primary-soft" data-action="remix-save">Lưu thành ý tưởng ${icon(ARROW)}</button></div></section>`;
+  return `<section class="home-card remix-card" aria-labelledby="remix-title"><header><h2 id="remix-title">Mượn khung tiêu đề</h2><span class="muted">Khung đang chạy ở kênh nước ngoài, viết lại cho Champion</span></header><div class="remix-stage" aria-live="polite"><span class="remix-frame">${esc(remix.frame)}</span><strong class="remix-title">${esc(remix.title)}</strong></div>${remixWeekHTML(
+    weekFrames,
+  )}<div class="card-actions"><button type="button" data-action="remix-next">${icon(SHUFFLE)} Quay khung khác</button><button type="button" class="primary-soft" data-action="remix-save">Lưu thành ý tưởng ${icon(ARROW)}</button></div></section>`;
 }
 
 // Lời dẫn và nút hành động của phần mở đầu: dựng riêng để cập nhật khi bản tin tuần vừa tải xong.
 export function homeBriefHTML(ctx) {
   const now = ctx.now || new Date();
+  // Lượt tuần đã lỡ thì chủ đề không còn "mới": lời dẫn chuyển sang kịch bản hay ý tưởng đang chờ.
   const action = nextAction({
     videos: ctx.videos,
-    topics: ctx.weekly.topics || [],
+    topics: weeklyStale(ctx.weekly, now.getTime())
+      ? []
+      : ctx.weekly.topics || [],
     now: now.getTime(),
   });
   return `<p class="home-lead">${esc(action.text)}</p>
@@ -308,7 +332,7 @@ export function homeHTML(ctx) {
   <div id="home-brief">${homeBriefHTML(ctx)}</div>
 </header>
 <div class="home-grid" style="--i:1">
-  <section class="home-weekly" aria-labelledby="weekly-title"><header class="home-section-head"><h2 id="weekly-title">Bản tin tuần</h2><button type="button" class="link-button" data-go="research">Mở Nghiên cứu ${icon(ARROW)}</button></header><div id="home-weekly">${topicCards(ctx.weekly)}</div></section>
+  <section class="home-weekly" aria-labelledby="weekly-title"><header class="home-section-head"><h2 id="weekly-title">Bản tin tuần</h2><button type="button" class="link-button" data-go="research">Mở Nghiên cứu ${icon(ARROW)}</button></header><div id="home-weekly">${topicCards(ctx.weekly, now.getTime())}</div></section>
   <div class="home-side">${continueHTML(ctx.current, now.getTime())}${pipelineHTML(pipeline(ctx.videos, now.getTime()))}${ctx.balance || ""}</div>
 </div>
 <header class="home-section-head home-studio-head" style="--i:2"><h2>Xưởng sáng tạo</h2><span class="muted">Chạy ngay trên máy, không tốn hạn mức AI</span></header>

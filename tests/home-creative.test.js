@@ -20,6 +20,10 @@ import {
   nextAction,
   weekFramesOf,
   homeHTML,
+  homeBriefHTML,
+  topicCards,
+  remixWeekHTML,
+  weeklyStale,
   continueItem,
 } from "../src/home.js";
 import { rankItems } from "../src/palette.js";
@@ -166,6 +170,57 @@ test("week frames are listed once each even when several topics share a frame", 
     frames.map((f) => f.frame),
     ["Why ___ is more important than motivation", "The real reason you ___"],
   );
+});
+
+test("weekly brief names the run date and stops calling an old run this week's news", () => {
+  const now = day(2026, 12, 22, 9).getTime();
+  const group = {
+    topic: { title: "Kỷ luật khi không có động lực", why: "", pillar: "" },
+    videos: [
+      {
+        data: { channel: "A" },
+        analysis: { view_ratio: 4.2, title_frame: "Why ___ beats ___" },
+      },
+    ],
+  };
+  const fresh = {
+    status: "ready",
+    topics: [group],
+    runAt: "2026-12-20T11:20:00Z",
+  };
+  const old = {
+    status: "ready",
+    topics: [group],
+    runAt: "2026-12-13T11:20:00Z",
+  };
+  // Ngưỡng 8 ngày giống màn Nghiên cứu; không có ngày thì không đoán là cũ.
+  assert.equal(weeklyStale(fresh, now), false);
+  assert.equal(weeklyStale(old, now), true);
+  assert.equal(weeklyStale({ status: "ready", topics: [group] }, now), false);
+
+  const freshCards = topicCards(fresh, now);
+  assert.match(freshCards, /Từ lượt nghiên cứu ngày 20\/12\./);
+  assert.ok(!freshCards.includes("is-stale"));
+  const oldCards = topicCards(old, now);
+  assert.match(oldCards, /home-run is-stale/);
+  assert.match(oldCards, /lượt nghiên cứu ngày 13\/12/);
+  assert.match(oldCards, /Kỷ luật khi không có động lực/);
+
+  const brief = (weekly) =>
+    homeBriefHTML({ now: new Date(now), videos: [], weekly });
+  assert.match(brief(fresh), /Bản tin tuần có 1 chủ đề mới/);
+  assert.ok(!brief(old).includes("chủ đề mới"));
+});
+
+test("week frames block is empty until the weekly brief has frames", () => {
+  assert.equal(remixWeekHTML([]), "");
+  const html = remixWeekHTML([
+    { frame: "Why ___ beats ___", from: "A" },
+    { frame: "The real reason you ___", from: "B" },
+    { frame: "Third frame", from: "C" },
+  ]);
+  assert.match(html, /^<div class="remix-week"><span>Khung tuần này<\/span>/);
+  assert.equal((html.match(/<em /g) || []).length, 2);
 });
 
 test("home page escapes user text and never adds a second navigation target", () => {

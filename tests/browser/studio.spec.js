@@ -155,6 +155,13 @@ test("opens on Today: weekly issue, next action and pipeline lead straight to th
     "Kỷ luật khi không có động lực",
   );
   await expect(page.locator(".home-ratio")).toContainText("4,2");
+  // Khung tuần hiện ngay ở lần mở đầu, không chờ dựng lại màn, và bản tin ghi ngày của lượt nghiên cứu.
+  await expect(page.locator(".remix-week em").first()).toHaveText(
+    "Why ___ is more important than motivation",
+  );
+  await expect(page.locator(".home-run")).toHaveText(
+    /^Từ lượt nghiên cứu ngày \d{1,2}\/\d{1,2}\.$/,
+  );
   await expect(page.locator(".pipeline-count")).toHaveText([
     "2",
     "1",
@@ -445,8 +452,13 @@ test("reduced motion: screens change without animation", async ({ page }) => {
   for (const view of ["ideas", "board", "home"]) {
     if (view === "board" && !(await nav(page, view).count())) continue;
     await nav(page, view).click();
-    await expect(page.locator("#content")).toHaveAttribute("data-view-name", view);
-    expect(await page.locator("#content").getAttribute("data-enter")).toBeNull();
+    await expect(page.locator("#content")).toHaveAttribute(
+      "data-view-name",
+      view,
+    );
+    expect(
+      await page.locator("#content").getAttribute("data-enter"),
+    ).toBeNull();
     expect(await animations()).toEqual([]);
   }
 });
