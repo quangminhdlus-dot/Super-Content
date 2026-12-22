@@ -39,8 +39,10 @@ test("dán ảnh khi thêm ý tưởng và trong màn ý tưởng, ảnh còn sa
   await page.reload();
   await page.locator(".video-main").first().click();
   await expect(page.locator("#editor-images img")).toHaveCount(2);
-  const width = await page.locator("#editor-images img").first().evaluate((img) => img.naturalWidth);
-  expect(width).toBe(320);
+  // Ảnh nạp không đồng bộ (loading="lazy", nằm dưới ô viết): chờ ảnh tải xong rồi mới đo kích thước gốc.
+  await expect
+    .poll(() => page.locator("#editor-images img").first().evaluate((img) => img.naturalWidth))
+    .toBe(320);
 
   await page.getByRole("button", { name: "Sao chép toàn bộ" }).click();
   await expect(page.locator(".copy-all")).toContainText("Đã sao chép");

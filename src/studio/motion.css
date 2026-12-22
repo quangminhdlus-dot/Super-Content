@@ -1,0 +1,182 @@
+/* ==========================================================================
+   Chuyển động: chuyển màn mượt, phần tử hiện dần, lửa nhấp nháy nhẹ.
+   Tất cả tắt khi máy bật "Giảm chuyển động".
+   ========================================================================== */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+@keyframes ember-drift {
+  from {
+    transform: translate(0, 0) scale(1);
+    opacity: 0.85;
+  }
+  to {
+    transform: translate(-40px, 30px) scale(1.12);
+    opacity: 1;
+  }
+}
+@keyframes flicker {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+  30% {
+    transform: scale(1.06, 0.96) rotate(-2deg);
+  }
+  60% {
+    transform: scale(0.97, 1.05) rotate(2deg);
+  }
+}
+@keyframes ink-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(3px);
+  }
+}
+@keyframes land {
+  0% {
+    transform: scale(0.97);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+/* Vào màn: các khối hiện dần theo thứ tự (chỉ khi chuyển màn, không khi đồng bộ nền).
+   Luật an toàn: khối nào có thể chứa phần tử position: fixed (micro nổi trên bàn phím iPhone
+   trong ô viết, micro của hộp Thêm ý tưởng) thì chỉ được mờ dần bằng opacity, không được
+   trượt bằng transform. Một khối đang có transform trở thành khung chứa cho mọi phần tử fixed
+   bên trong, và micro sẽ bị kéo lệch khỏi chỗ ngay trên bàn phím. Cũng vì thế mà dùng
+   "backwards" chứ không dùng "both": hiệu ứng xong thì không để lại transform nào. */
+#content[data-enter] .home > *,
+#content[data-enter] .production-heading,
+#content[data-enter] .balance-panel,
+#content[data-enter] .list-panel,
+#content[data-enter] .editor-heading,
+#content[data-enter] .board-column {
+  animation: rise-in 0.5s var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 70ms);
+}
+#content[data-enter] .editor-grid {
+  animation: fade-in 0.45s var(--ease-out) 70ms backwards;
+}
+#content[data-enter] .balance-panel {
+  --i: 1;
+}
+#content[data-enter] .list-panel {
+  --i: 2;
+}
+#content[data-enter] .board-column:nth-child(2) {
+  --i: 1;
+}
+#content[data-enter] .board-column:nth-child(3) {
+  --i: 2;
+}
+#content[data-enter] .board-column:nth-child(4) {
+  --i: 3;
+}
+#content[data-enter] .home-topic {
+  animation: rise-in 0.55s var(--ease-out) backwards;
+  animation-delay: calc(140ms + var(--i, 0) * 80ms);
+}
+
+/* Micro nổi: một vòng sóng mời chạm, rồi đứng yên. */
+#app > .quick-record-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--accent-2);
+  animation: ring 1.6s var(--ease-out) 0.6s 2 both;
+  pointer-events: none;
+}
+
+/* Chuyển màn (View Transitions): nội dung nhạt dần rồi nổi lên, khung app đứng yên,
+   viên nền của mục điều hướng trượt sang mục mới. */
+::view-transition-old(root) {
+  animation: 140ms var(--ease-out) both vt-fade-out;
+}
+::view-transition-new(root) {
+  animation: 260ms var(--ease-out) both vt-rise-in;
+}
+::view-transition-group(nav-pill) {
+  animation-duration: 360ms;
+  animation-timing-function: var(--spring);
+}
+::view-transition-old(nav-pill),
+::view-transition-new(nav-pill) {
+  height: 100%;
+}
+::view-transition-group(sidebar),
+::view-transition-group(topbar),
+::view-transition-group(tabbar) {
+  animation-duration: 0s;
+}
+@keyframes vt-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes vt-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Không đoạn mã nào chờ sự kiện kết thúc hiệu ứng, và không hiệu ứng nào giữ trạng thái
+     cuối bằng fill-mode forwards, nên tắt hẳn thay vì rút còn 0,01 ms: hiệu ứng không được
+     tạo ra, màn hiện ngay ở trạng thái cuối, không có khung hình chuyển tiếp nào. */
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
