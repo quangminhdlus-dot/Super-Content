@@ -197,8 +197,6 @@ export function topicSummary(group) {
     channels: [
       ...new Set(vids.map((v) => v.data?.channel).filter(Boolean)),
     ].slice(0, 3),
-    frame: vids.map((v) => v.analysis?.title_frame).find(Boolean) || "",
-    frameFrom: lead?.data?.channel || "",
   };
 }
 const num = (n, d = 1) =>
@@ -277,18 +275,37 @@ export function sparkHTML(spark) {
   return `<section class="home-card spark-card" aria-labelledby="spark-title"><header><h2 id="spark-title"><span class="spark-flame">${icon(FLAME)}</span>Tia lửa hôm nay</h2><span class="home-chip home-chip-pillar">${esc(spark.pillar)}</span></header><blockquote class="spark-text" aria-live="polite">${esc(spark.text)}</blockquote><p class="muted">Một câu chuyện thật của anh là nguyên liệu tốt nhất cho video Champion.</p><div class="card-actions"><button type="button" data-action="spark-next">${icon(SHUFFLE)} Câu khác</button><button type="button" class="primary-soft" data-action="spark-write">Trả lời thành ý tưởng ${icon(ARROW)}</button></div></section>`;
 }
 
-// Dựng riêng để app.js gắn vào thẻ khi bản tin tuần tải xong sau lần dựng đầu.
-export function remixWeekHTML(weekFrames = []) {
-  return weekFrames.length
-    ? `<div class="remix-week"><span>Khung tuần này</span>${weekFrames
-        .slice(0, 2)
-        .map((f) => `<em title="${esc(f.from)}">${esc(f.frame)}</em>`)
-        .join("")}</div>`
-    : "";
+// Dòng nguồn dưới tiêu đề: khung thật ghi video gốc làm bằng chứng, khung mẫu ghi rõ là mẫu.
+export function remixSourceHTML(remix) {
+  if (!remix?.real)
+    return `<small class="remix-source"><span class="remix-kind">Khung mẫu</span> Có sẵn trong app, chưa lấy từ lượt nghiên cứu.</small>`;
+  const s = remix.source || {};
+  const parts = [];
+  if (s.title)
+    parts.push(
+      s.url
+        ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">“${esc(s.title)}”</a>`
+        : `“${esc(s.title)}”`,
+    );
+  if (s.channel) parts.push(esc(s.channel));
+  if (s.ratio) parts.push(`×${num(s.ratio)} mức thường`);
+  if (remix.count > 1) parts.push(`gặp ở ${remix.count} video`);
+  return `<small class="remix-source"><span class="remix-kind is-real">Khung thật</span> ${parts.join(" · ")}</small>`;
 }
-export function remixHTML(remix, weekFrames = []) {
-  return `<section class="home-card remix-card" aria-labelledby="remix-title"><header><h2 id="remix-title">Mượn khung tiêu đề</h2><span class="muted">Khung đang chạy ở kênh nước ngoài, viết lại cho Champion</span></header><div class="remix-stage" aria-live="polite"><span class="remix-frame">${esc(remix.frame)}</span><strong class="remix-title">${esc(remix.title)}</strong></div>${remixWeekHTML(
-    weekFrames,
+// Kho khung thật lớn dần qua mỗi lượt nghiên cứu tuần; chưa tải xong thì chưa nói gì.
+export function remixPoolHTML(pool) {
+  if (!pool) return "";
+  if (!pool.frames.length)
+    return `<p class="remix-pool">Chưa có khung thật. Mỗi lượt nghiên cứu tuần sẽ tự gom thêm khung vào đây.</p>`;
+  const at = new Date(pool.latest || "");
+  const when = Number.isNaN(at.getTime())
+    ? ""
+    : `, mới nhất ngày ${at.getDate()}/${at.getMonth() + 1}`;
+  return `<p class="remix-pool"><b>${pool.frames.length}</b> khung thật trong kho, gom từ ${pool.videos} video được đề xuất${when}.</p>`;
+}
+export function remixHTML(remix, pool = null) {
+  return `<section class="home-card remix-card" aria-labelledby="remix-title"><header><h2 id="remix-title">Mượn khung tiêu đề</h2><span class="muted">Khung đang chạy ở kênh nước ngoài, viết lại cho Champion</span></header><div class="remix-stage" aria-live="polite"><span class="remix-frame">${esc(remix.frame)}</span><strong class="remix-title">${esc(remix.title)}</strong>${remixSourceHTML(remix)}</div>${remixPoolHTML(
+    pool,
   )}<div class="card-actions"><button type="button" data-action="remix-next">${icon(SHUFFLE)} Quay khung khác</button><button type="button" class="primary-soft" data-action="remix-save">Lưu thành ý tưởng ${icon(ARROW)}</button></div></section>`;
 }
 
@@ -306,21 +323,6 @@ export function homeBriefHTML(ctx) {
   return `<p class="home-lead">${esc(action.text)}</p>
   <div class="home-actions"><button class="primary" data-action="add"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14 M5 12h14"/></svg> Thêm ý tưởng</button>${action.label ? `<button type="button" class="home-next" ${action.attrs}>${esc(action.label)} ${icon(ARROW)}</button>` : ""}</div>`;
 }
-export function weekFramesOf(topics = []) {
-  const seen = new Set();
-  return topics
-    .map(topicSummary)
-    .filter((t) => {
-      const key = String(t.frame || "")
-        .trim()
-        .toLowerCase();
-      if (!key || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .map((t) => ({ frame: t.frame, from: t.frameFrom }));
-}
-
 export function homeHTML(ctx) {
   const now = ctx.now || new Date();
   return `<section class="home" aria-labelledby="home-title">
@@ -336,6 +338,6 @@ export function homeHTML(ctx) {
   <div class="home-side">${continueHTML(ctx.current, now.getTime())}${pipelineHTML(pipeline(ctx.videos, now.getTime()))}${ctx.balance || ""}</div>
 </div>
 <header class="home-section-head home-studio-head" style="--i:2"><h2>Xưởng sáng tạo</h2><span class="muted">Chạy ngay trên máy, không tốn hạn mức AI</span></header>
-<div class="home-studio" style="--i:3">${sparkHTML(ctx.spark)}${remixHTML(ctx.remix, weekFramesOf(ctx.weekly.topics || []))}</div>
+<div class="home-studio" style="--i:3">${sparkHTML(ctx.spark)}${remixHTML(ctx.remix, ctx.weekly.status === "ready" ? ctx.weekly.pool : null)}</div>
 </section>`;
 }

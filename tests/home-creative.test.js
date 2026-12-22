@@ -6,6 +6,11 @@ import {
   dailySpark,
   dayIndex,
   remixTitle,
+  framePool,
+  realRemix,
+  remixDeck,
+  remixNotes,
+  frameKey,
   FRAMES,
   SPARKS,
   PILLARS,
@@ -18,11 +23,11 @@ import {
   speakingTime,
   researchMeta,
   nextAction,
-  weekFramesOf,
   homeHTML,
   homeBriefHTML,
   topicCards,
-  remixWeekHTML,
+  remixSourceHTML,
+  remixPoolHTML,
   weeklyStale,
   continueItem,
 } from "../src/home.js";
@@ -155,20 +160,140 @@ test("next action follows document 06 order: pick weekly topics, then finish scr
   );
 });
 
-test("week frames are listed once each even when several topics share a frame", () => {
-  const group = (frame, channel) => ({
-    topic: { title: frame },
-    videos: [{ data: { channel }, analysis: { title_frame: frame } }],
-  });
-  const frames = weekFramesOf([
-    group("Why ___ is more important than motivation", "A"),
-    group("why ___ is more important than motivation ", "B"),
-    group("The real reason you ___", "C"),
-    { topic: { title: "Không có khung" }, videos: [] },
+// Đề xuất của lượt nghiên cứu, rút gọn đúng những trường Mượn khung đọc.
+const proposal = (id, at, analysis = {}, data = {}) => ({
+  youtube_id: id,
+  proposed_at: at,
+  data: {
+    title: `Video ${id}`,
+    channel: `Kênh ${id}`,
+    url: `https://www.youtube.com/watch?v=${id}`,
+    ...data,
+  },
+  analysis: { weekly_at: at, ...analysis },
+});
+
+test("frame pool gathers real frames from every research run once each, newest first, without extra AI", () => {
+  const pool = framePool([
+    proposal("old", "2026-12-07T11:20:00Z", {
+      title_frame: "Why ___ beats ___",
+      champion_titles: ["Vì sao kỷ luật thắng động lực"],
+      view_ratio: 2.1,
+    }),
+    proposal("new", "2026-12-14T11:20:00Z", {
+      title_frame: "The real reason you ___",
+      champion_titles: [" Lý do thật khiến bạn  trì hoãn ", ""],
+      view_ratio: 3,
+    }),
+    // Cùng khung với "old", khác hoa thường, khoảng trắng và số gạch dưới: gộp làm một.
+    proposal("same", "2026-12-14T11:10:00Z", {
+      title_frame: "why  _____ BEATS __ ",
+      champion_titles: [
+        "Vì sao kỷ luật thắng động lực",
+        "Vì sao giữ lời hứa thắng cảm hứng",
+      ],
+      view_ratio: 5.5,
+    }),
+    // Thiếu khung hoặc thiếu tiêu đề viết lại cho Champion thì bỏ qua.
+    proposal("noframe", "2026-12-15T11:20:00Z", {
+      champion_titles: ["Không có khung"],
+    }),
+    proposal("notitle", "2026-12-15T11:20:00Z", {
+      title_frame: "Stop ___ now",
+      champion_titles: [],
+    }),
+    { youtube_id: "bare", data: {} },
   ]);
   assert.deepEqual(
-    frames.map((f) => f.frame),
-    ["Why ___ is more important than motivation", "The real reason you ___"],
+    pool.frames.map((f) => f.frame),
+    ["The real reason you ___", "why ___ BEATS ___"],
+  );
+  assert.equal(pool.videos, 3);
+  assert.equal(pool.latest, "2026-12-14T11:20:00Z");
+  const [fresh, shared] = pool.frames;
+  assert.deepEqual(fresh.titles, ["Lý do thật khiến bạn trì hoãn"]);
+  assert.equal(shared.count, 2);
+  assert.deepEqual(shared.titles, [
+    "Vì sao kỷ luật thắng động lực",
+    "Vì sao giữ lời hứa thắng cảm hứng",
+  ]);
+  // Bằng chứng là video vượt mức thường nhiều nhất trong các video cùng khung.
+  assert.deepEqual(shared.source, {
+    title: "Video same",
+    channel: "Kênh same",
+    url: "https://www.youtube.com/watch?v=same",
+    ratio: 5.5,
+  });
+  assert.deepEqual(framePool([]), { frames: [], videos: 0, latest: "" });
+});
+
+test("frame pool never keeps a non-https link and turns one frame into a Champion title", () => {
+  const pool = framePool([
+    proposal(
+      "x",
+      "2026-12-14T11:20:00Z",
+      {
+        title_frame: "If you're ___, watch this",
+        champion_titles: ["nếu bạn đang mất phương hướng, hãy xem"],
+      },
+      { url: "javascript:alert(1)" },
+    ),
+  ]);
+  assert.equal(pool.frames[0].source.url, "");
+  const item = realRemix(pool.frames[0], () => 0);
+  assert.equal(item.real, true);
+  assert.equal(item.frame, "If you're ___, watch this");
+  assert.equal(item.title, "Nếu bạn đang mất phương hướng, hãy xem");
+  assert.equal(remixTitle(() => 0.5).real, false);
+});
+
+test("spin deck shows every real frame once before repeating and pads a small pool with sample frames", () => {
+  const random = () => 0.42;
+  const big = remixDeck(8, 3, random);
+  assert.equal(big.length, 7);
+  assert.deepEqual(
+    [...big].sort((a, b) => a - b),
+    [0, 1, 2, 4, 5, 6, 7],
+  );
+  const small = remixDeck(2, 0, random);
+  assert.equal(small.length, 5);
+  assert.deepEqual(
+    small.filter((i) => i != null),
+    [1],
+  );
+  assert.equal(
+    remixDeck(0, -1, random).every((i) => i === null),
+    true,
+  );
+  // Khung mẫu trùng một khung thật không hiện lại dưới nhãn "Khung mẫu".
+  const skip = new Set([
+    frameKey("I tried  _____ for 30 days"),
+    frameKey("WHY ___ BEATS ___"),
+  ]);
+  for (let k = 0; k < 40; k++) {
+    const sample = remixTitle(() => k / 40, skip);
+    assert.ok(!skip.has(frameKey(sample.frame)), sample.frame);
+  }
+});
+
+test("saving a frame keeps the frame and, for a real frame, the source video as evidence", () => {
+  assert.equal(
+    remixNotes({ frame: "Why ___ beats ___", title: "x", real: false }),
+    "Khung gốc: Why ___ beats ___\n\n",
+  );
+  assert.equal(
+    remixNotes({
+      frame: "Why ___ is more important than motivation",
+      title: "Vì sao kỷ luật quan trọng hơn động lực",
+      real: true,
+      source: {
+        title: "Why Discipline Beats Motivation",
+        channel: "Better Ideas",
+        url: "https://www.youtube.com/watch?v=abc",
+        ratio: 4.25,
+      },
+    }),
+    "Khung gốc: Why ___ is more important than motivation\nVideo gốc: Why Discipline Beats Motivation (Better Ideas, gấp 4,3 lần mức thường của kênh): https://www.youtube.com/watch?v=abc\n\n",
   );
 });
 
@@ -212,15 +337,51 @@ test("weekly brief names the run date and stops calling an old run this week's n
   assert.ok(!brief(old).includes("chủ đề mới"));
 });
 
-test("week frames block is empty until the weekly brief has frames", () => {
-  assert.equal(remixWeekHTML([]), "");
-  const html = remixWeekHTML([
-    { frame: "Why ___ beats ___", from: "A" },
-    { frame: "The real reason you ___", from: "B" },
-    { frame: "Third frame", from: "C" },
-  ]);
-  assert.match(html, /^<div class="remix-week"><span>Khung tuần này<\/span>/);
-  assert.equal((html.match(/<em /g) || []).length, 2);
+test("remix card names where a frame comes from and how big the real frame pool has grown", () => {
+  assert.match(remixSourceHTML(remixTitle(() => 0.1)), /Khung mẫu/);
+  const real = remixSourceHTML({
+    frame: "Why ___ beats ___",
+    title: "Vì sao kỷ luật thắng động lực",
+    real: true,
+    count: 2,
+    source: {
+      title: 'Why <b>Discipline</b> "Wins"',
+      channel: "Better Ideas",
+      url: "https://www.youtube.com/watch?v=abc",
+      ratio: 4.2,
+    },
+  });
+  assert.match(real, /Khung thật/);
+  assert.match(
+    real,
+    /href="https:\/\/www\.youtube\.com\/watch\?v=abc" target="_blank" rel="noopener"/,
+  );
+  assert.match(real, /Better Ideas · ×4,2 mức thường · gặp ở 2 video/);
+  assert.ok(!real.includes("<b>Discipline"), "video titles are escaped");
+  const unlinked = remixSourceHTML({
+    frame: "f",
+    title: "t",
+    real: true,
+    count: 1,
+    source: { title: "Video", channel: "", url: "", ratio: null },
+  });
+  assert.ok(!unlinked.includes("<a "));
+  assert.ok(!unlinked.includes("gặp ở"));
+
+  assert.equal(remixPoolHTML(null), "");
+  assert.match(
+    remixPoolHTML({ frames: [], videos: 0, latest: "" }),
+    /Chưa có khung thật/,
+  );
+  const pool = remixPoolHTML({
+    frames: [{}, {}, {}],
+    videos: 7,
+    latest: "2026-12-14T11:20:00Z",
+  });
+  assert.match(
+    pool,
+    /<b>3<\/b> khung thật trong kho, gom từ 7 video được đề xuất, mới nhất ngày 14\/12\./,
+  );
 });
 
 test("home page escapes user text and never adds a second navigation target", () => {

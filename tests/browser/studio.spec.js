@@ -84,7 +84,7 @@ async function seed(page) {
       why: "Ba kênh lớn cùng có video vượt trội về chủ đề này.",
       pillar: "Hành động",
     };
-    const proposal = (i, ratio, channel) => ({
+    const proposal = (i, ratio, channel, championTitle) => ({
       youtube_id: `weekly0000${i}`,
       status: "suggested",
       collected_at: day(2),
@@ -107,6 +107,7 @@ async function seed(page) {
         circle: "core",
         comment_rate: 5,
         title_frame: "Why ___ is more important than motivation",
+        champion_titles: [championTitle],
         weekly_run: "run-weekly",
         weekly_at: day(1),
       },
@@ -125,8 +126,18 @@ async function seed(page) {
           result_limit: 12,
         },
         proposals: [
-          proposal(1, 4.2, "Better Ideas"),
-          proposal(2, 3.4, "Clark Kegley"),
+          proposal(
+            1,
+            4.2,
+            "Better Ideas",
+            "Kỷ luật quan trọng hơn động lực, và đây là lý do",
+          ),
+          proposal(
+            2,
+            3.4,
+            "Clark Kegley",
+            "Động lực đến sau, kỷ luật đến trước",
+          ),
         ],
         runs: [],
       },
@@ -155,9 +166,16 @@ test("opens on Today: weekly issue, next action and pipeline lead straight to th
     "Kỷ luật khi không có động lực",
   );
   await expect(page.locator(".home-ratio")).toContainText("4,2");
-  // Khung tuần hiện ngay ở lần mở đầu, không chờ dựng lại màn, và bản tin ghi ngày của lượt nghiên cứu.
-  await expect(page.locator(".remix-week em").first()).toHaveText(
+  // Mượn khung mở bằng khung thật mới nhất trong kho, có video gốc làm bằng chứng, và bản tin ghi ngày của lượt nghiên cứu.
+  await expect(page.locator(".remix-frame")).toHaveText(
     "Why ___ is more important than motivation",
+  );
+  await expect(page.locator(".remix-source")).toContainText("Khung thật");
+  await expect(page.locator(".remix-source")).toContainText(
+    "Better Ideas · ×4,2 mức thường · gặp ở 2 video",
+  );
+  await expect(page.locator(".remix-pool")).toHaveText(
+    /^1 khung thật trong kho, gom từ 2 video được đề xuất, mới nhất ngày \d{1,2}\/\d{1,2}\.$/,
   );
   await expect(page.locator(".home-run")).toHaveText(
     /^Từ lượt nghiên cứu ngày \d{1,2}\/\d{1,2}\.$/,
@@ -199,13 +217,42 @@ test("Spark and title remix turn into prefilled ideas", async ({ page }) => {
   await expect(content).toHaveValue(/\nTrụ cột: /);
   await page.locator("#dialog [data-action=close]").first().click();
 
+  // Khung thật lưu thành ý tưởng: tiêu đề viết cho Champion, khung gốc, video gốc và link tham khảo.
+  await expect(page.locator(".remix-source")).toContainText("Khung thật");
+  const real = (await page.locator(".remix-title").textContent()).trim();
+  expect([
+    "Kỷ luật quan trọng hơn động lực, và đây là lý do",
+    "Động lực đến sau, kỷ luật đến trước",
+  ]).toContain(real);
+  await page.locator('[data-action="remix-save"]').click();
+  await expect(page.locator("#new-idea-title")).toHaveValue(real);
+  await expect(content).toHaveValue(
+    "Khung gốc: Why ___ is more important than motivation\nVideo gốc: Why Discipline Beats Motivation 1 (Better Ideas, gấp 4,2 lần mức thường của kênh): https://www.youtube.com/watch?v=weekly00001\n\n",
+  );
+  await page.getByRole("button", { name: "Lưu ý tưởng" }).click();
+  await page.locator(".video-main strong", { hasText: real }).click();
+  await expect(page.locator(".reference-links a").first()).toHaveAttribute(
+    "href",
+    "https://www.youtube.com/watch?v=weekly00001",
+  );
+  await nav(page, "home").click();
+
+  // Kho mới có một khung thật nên lượt quay kế tiếp là khung mẫu, vẫn lưu được thành ý tưởng.
+  // Số ngẫu nhiên cố định: khung mẫu ngẫu nhiên có lúc ra đúng tiêu đề kịch bản đã có
+  // ("Bạn không lười, bạn đang sợ thất bại"), app hỏi xác nhận trùng và bài kiểm lúc đạt lúc trượt.
+  await page.evaluate(() => {
+    Math.random = () => 0.5;
+  });
   await page.locator('[data-action="remix-next"]').click();
   const title = page.locator(".remix-title");
   await expect(page.locator(".remix-stage")).toHaveClass(
     /is-landed|^remix-stage$/,
   );
+  await expect(title).toHaveText(
+    "Lý do thật khiến bạn bị người khác coi thường",
+  );
+  await expect(page.locator(".remix-source")).toContainText("Khung mẫu");
   const remixed = (await title.textContent()).trim();
-  expect(remixed).not.toMatch(/undefined|\$\{/);
   await page.locator('[data-action="remix-save"]').click();
   await expect(page.locator("#new-idea-title")).toHaveValue(remixed);
   await expect(content).toHaveValue(/^Khung gốc: /);
