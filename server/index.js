@@ -17,11 +17,16 @@ import {
   parseSubscriptions,
   homeStore,
 } from "./extension.js";
+import { analyzeVideo, briefStore, decideVideo } from "./video-brief.js";
+import { YouTube } from "./youtube.js";
+import { aiFrom } from "./llm.js";
+import { createImageReader, MAX_IMAGE_BYTES } from "./image-text.js";
 export function createResearchServer({
   authenticate,
   scan,
   jobs,
   voice,
+  imageText = null,
   weekly = null,
   ai = null,
   extension = null,
@@ -41,7 +46,7 @@ export function createResearchServer({
     // The Chrome extension calls only its own /api/extension/ routes, with its own code.
     const fromExtension =
       /^chrome-extension:\/\/[a-p]{32}$/.test(origin || "") &&
-      /^\/api\/extension\/(videos|subscriptions|status)$/.test(req.url || "");
+      /^\/api\/extension\/(videos|subscriptions|status|analyze|decide)$/.test(req.url || "");
     if (origin && !fromExtension && !allowedOrigins.includes(origin))
       return reply(403, {
         code: "ORIGIN",
@@ -114,7 +119,7 @@ export function createResearchServer({
         return reply(safe.status, { code: safe.code, error: safe.message });
       }
     }
-    if (fromExtension || (!origin && /^\/api\/extension\/(videos|subscriptions|status)$/.test(req.url || ""))) {
+    if (fromExtension || (!origin && /^\/api\/extension\/(videos|subscriptions|status|analyze|decide)$/.test(req.url || ""))) {
       if (req.method !== "POST") return reply(404, { error: "Không tìm thấy API." });
       const userId = verifyExtensionToken(extension?.secret, req.headers.authorization);
       if (!userId || !extension?.store)
@@ -127,7 +132,8 @@ export function createResearchServer({
         const chunks = [];
         for await (const chunk of req.iterator({ destroyOnReturn: false })) {
           bytes += chunk.length;
-          if (bytes > 262144) {
+          // A long talk's transcript can pass 256 KB; other calls stay small.
+          if (bytes > (req.url === "/api/extension/analyze" ? 1048576 : 262144)) {
             req.resume();
             throw new ResearchError("BODY_LIMIT", "Yêu cầu quá lớn.", 413);
           }
@@ -146,6 +152,14 @@ export function createResearchServer({
         }
         if (req.url === "/api/extension/subscriptions")
           return reply(200, { saved: await store.recordSubscriptions(parseSubscriptions(input)) });
+        if (req.url === "/api/extension/analyze") {
+          if (!extension.analyze) throw new ResearchError("BRIEF_CONFIG", "Máy chủ chưa bật phân tích video.", 503);
+          return reply(200, await extension.analyze(userId, input));
+        }
+        if (req.url === "/api/extension/decide") {
+          if (!extension.decide) throw new ResearchError("BRIEF_CONFIG", "Máy chủ chưa bật phân tích video.", 503);
+          return reply(200, await extension.decide(userId, input));
+        }
         return reply(200, { ok: true, ...(await store.status()) });
       } catch (error) {
         const safe =
@@ -173,6 +187,7 @@ export function createResearchServer({
         "/api/research/jobs",
         "/api/research/ai-compare",
         "/api/extension/token",
+        "/api/image/text",
       ].includes(req.url) &&
         !step &&
         !voiceOperation) ||
@@ -308,6 +323,40 @@ export function createResearchServer({
         }
         return;
       }
+      if (req.url === "/api/image/text") {
+        if (!imageText?.configured)
+          throw new ResearchError("IMAGE_AI_CONFIG", "Máy chủ chưa bật AI đọc ảnh.", 503);
+        if (Number(req.headers["content-length"]) > MAX_IMAGE_BYTES) {
+          req.resume();
+          throw new ResearchError("BODY_LIMIT", "Ảnh lớn hơn 6 MB.", 413);
+        }
+        const controller = new AbortController();
+        const disconnect = () => {
+          if (!res.writableEnded) controller.abort();
+        };
+        res.on("close", disconnect);
+        try {
+          let bytes = 0;
+          const chunks = [];
+          for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+            bytes += chunk.length;
+            if (bytes > MAX_IMAGE_BYTES) {
+              req.resume();
+              throw new ResearchError("BODY_LIMIT", "Ảnh lớn hơn 6 MB.", 413);
+            }
+            chunks.push(chunk);
+          }
+          const result = await imageText.read(
+            Buffer.concat(chunks),
+            req.headers["content-type"],
+            controller.signal,
+          );
+          if (!controller.signal.aborted) reply(200, result);
+        } finally {
+          res.off("close", disconnect);
+        }
+        return;
+      }
       if (req.url === "/api/extension/token") {
         req.resume();
         return reply(200, { token: extensionToken(extension?.secret, user.id) });
@@ -421,6 +470,12 @@ if (
     };
     const server = createResearchServer({
       voice,
+      imageText: createImageReader({
+        provider: config.aiProvider === "claude" && ANTHROPIC_API_KEY ? "claude" : "openai",
+        openaiKey: OPENAI_API_KEY,
+        openaiModel: process.env.OPENAI_VISION_MODEL || "gpt-4.1-mini",
+        anthropicKey: ANTHROPIC_API_KEY,
+      }),
       ai: {
         provider:
           config.aiProvider === "claude" && ANTHROPIC_API_KEY
@@ -436,6 +491,17 @@ if (
       extension: {
         secret: EXTENSION_SECRET || SUPABASE_SERVICE_ROLE_KEY,
         store: (userId) => homeStore(admin, userId),
+        analyze: async (userId, input) =>
+          analyzeVideo(
+            {
+              youtube: new YouTube(YOUTUBE_API_KEY, { budget: 10, searchBudget: 0 }),
+              ai: aiFrom(config),
+              store: briefStore(admin, userId),
+              profile: await personalRepository(admin, userId).profile().catch(() => null),
+            },
+            input,
+          ),
+        decide: (userId, input) => decideVideo(briefStore(admin, userId), input),
       },
       allowedOrigins: RESEARCH_ALLOWED_ORIGINS.split(",")
         .map((s) => s.trim())

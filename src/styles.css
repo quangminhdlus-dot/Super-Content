@@ -2968,3 +2968,104 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
   .mobile-nav .nav-item:not(.active):hover { background: transparent; }
   .mobile-nav .nav-item:not(.active):active { background: var(--raised); }
 }
+
+/* Ảnh đính kèm ý tưởng và nút sao chép toàn bộ. */
+.script-toolbar #word-count { margin-left: auto; }
+.script-toolbar .copy-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  font-size: 0.78rem;
+}
+.script-toolbar .copy-all svg { width: 16px; height: 16px; }
+.idea-images {
+  padding: 14px 22px 18px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.new-idea-images { padding: 4px 0 8px; border-top: 0; }
+.idea-images-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.idea-images-head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  font-size: 0.78rem;
+}
+.idea-images-head svg { width: 16px; height: 16px; }
+.idea-images-hint,
+.idea-images-status {
+  margin: 4px 0 8px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.idea-images-status:empty { display: none; }
+.idea-images-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+}
+.idea-images-grid:empty { display: none; }
+.idea-image {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface);
+  min-width: 0;
+}
+.idea-image a { display: block; }
+.idea-image img {
+  display: block;
+  width: 100%;
+  height: 120px;
+  object-fit: cover;
+}
+.idea-image figcaption {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 5px;
+}
+.image-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+}
+.image-icon-button svg { width: 17px; height: 17px; }
+.image-paste-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 64px;
+  margin: 0 0 10px;
+  padding: 12px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  cursor: pointer;
+  text-align: center;
+}
+.image-paste-zone svg { width: 20px; height: 20px; flex: none; }
+.image-paste-zone:hover { border-color: var(--accent); color: var(--accent); }
+.image-paste-zone:focus {
+  outline: none;
+  border-color: var(--accent);
+  border-style: solid;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.image-paste-zone:focus span::after { content: " · sẵn sàng nhận ảnh"; }

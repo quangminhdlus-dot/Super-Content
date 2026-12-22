@@ -1,0 +1,171 @@
+/*
+ * Super Content · Studio (12/2026)
+ * Hệ thiết kế "Phòng biên tập lúc chạng vạng": giấy ấm, mực đậm, một ngọn lửa nhấn.
+ * Lớp "studio" nằm trên lớp "legacy" (styles.css, editorial.css): token và giao diện
+ * mới thắng mà không cần tăng độ đặc hiệu; phần chức năng cũ (iPhone, ghi âm) vẫn giữ.
+ */
+:root {
+  color-scheme: light;
+  /* Màu nền và bề mặt (giữ màu thương hiệu đã duyệt 12/12/2026) */
+  --bg: #f6f3ee;
+  --bg-deep: #efe9e0;
+  --side: #efeae2;
+  --surface: #fffdf9;
+  --surface-2: #fbf8f3;
+  --raised: #f1ece4;
+  --ink: #1f1b16;
+  --ink-2: #3a332b;
+  --muted: #5b544a;
+  --dim: #6c6458;
+  --line: #e4ded4;
+  --line-soft: #ece7df;
+  --line-strong: #cfc6b7;
+  /* Ngọn lửa: một màu nhấn, thêm sắc sáng cho dải chuyển */
+  --accent: #c2410c;
+  --accent-2: #ea580c;
+  --accent-deep: #9a3412;
+  --accent-readable: #a8380a;
+  --accent-hover: #a8380a;
+  --accent-ink: #ffffff;
+  --accent-soft: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  --accent-border: color-mix(in srgb, var(--accent) 32%, transparent);
+  --ember-glow: rgb(234 88 12 / 0.32);
+  --gold: #b45309;
+  --gold-soft: color-mix(in srgb, #d97706 12%, var(--surface));
+  /* Trạng thái */
+  --ok: #2f6b4f;
+  --ok-soft: #e3efe7;
+  --warn: #8a5a00;
+  --warn-soft: #f7ecd3;
+  --warn-line: #e4cf9f;
+  --danger: #a3332a;
+  --danger-soft: #f6e1de;
+  /* Vòng khán giả và công đoạn */
+  --core: var(--accent);
+  --adjacent: #3f7a5c;
+  --stage-ideas: #c2410c;
+  --stage-script: #b45309;
+  --stage-editing: #7c5a2a;
+  --stage-published: #2f6b4f;
+  /* Chiều sâu: bóng ấm, nhiều lớp */
+  --shadow-sm: 0 1px 1px rgb(60 38 18 / 0.04), 0 1px 3px rgb(60 38 18 / 0.05);
+  --shadow-1: 0 1px 2px rgb(60 38 18 / 0.05), 0 2px 6px rgb(60 38 18 / 0.04);
+  --shadow-2:
+    0 1px 2px rgb(60 38 18 / 0.04), 0 6px 18px rgb(60 38 18 / 0.07),
+    0 18px 40px -12px rgb(60 38 18 / 0.08);
+  --shadow-3:
+    0 2px 6px rgb(60 38 18 / 0.06), 0 22px 60px -14px rgb(60 38 18 / 0.22);
+  --shadow-ember:
+    0 10px 28px -6px var(--ember-glow), 0 2px 6px rgb(154 52 18 / 0.25);
+  --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent);
+  --glass: color-mix(in srgb, var(--surface) 78%, transparent);
+  --glass-line: color-mix(in srgb, var(--ink) 9%, transparent);
+  /* Chữ */
+  --serif: "Newsreader", "Iowan Old Style", Georgia, serif;
+  --sans: "Be Vietnam Pro", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  /* Bo góc đồng tâm */
+  --r-xs: 6px;
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 20px;
+  --r-xl: 28px;
+  --r-pill: 999px;
+  /* Chuyển động: nhanh, êm, có lò xo cho khoảnh khắc sáng tạo */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --spring: linear(
+    0,
+    0.009,
+    0.035 2.1%,
+    0.141,
+    0.281 6.7%,
+    0.723 12.9%,
+    0.938 16.7%,
+    1.017,
+    1.077,
+    1.121,
+    1.149 24.3%,
+    1.159,
+    1.163,
+    1.161,
+    1.154 29.9%,
+    1.129 32.8%,
+    1.051 39.6%,
+    1.017 43.1%,
+    0.991,
+    0.977 51%,
+    0.974 53.8%,
+    0.975 57.1%,
+    0.997 69.8%,
+    1.003 76.9%,
+    1
+  );
+  --t-fast: 140ms;
+  --t-med: 240ms;
+  --t-slow: 420ms;
+  /* Khung */
+  --sidebar-w: 264px;
+  --content-max: 1240px;
+  --tabbar-h: 64px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .25 0 0 0 0 .15 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --grain-opacity: 0.05;
+  font-family: var(--sans);
+  color: var(--ink);
+  background: var(--bg);
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #17150f;
+  --bg-deep: #120f0a;
+  --side: #13110b;
+  --surface: #1f1c17;
+  --surface-2: #1b1813;
+  --raised: #2a2620;
+  --ink: #eee8de;
+  --ink-2: #d9d1c4;
+  --muted: #b5ac9e;
+  --dim: #9a907f;
+  --line: #2e2a23;
+  --line-soft: #29251f;
+  --line-strong: #463f34;
+  --accent: #f07a3e;
+  --accent-2: #f59e5b;
+  --accent-deep: #c2410c;
+  --accent-readable: #f39b6b;
+  --accent-hover: #f48d58;
+  --accent-ink: #1a1206;
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  --ember-glow: rgb(240 122 62 / 0.3);
+  --gold: #e3a54a;
+  --gold-soft: color-mix(in srgb, #e3a54a 12%, var(--surface));
+  --ok: #7fc29b;
+  --ok-soft: #1e3326;
+  --warn: #e3b55a;
+  --warn-soft: #382b12;
+  --warn-line: #6b5220;
+  --danger: #ec8a7f;
+  --danger-soft: #3a1e1b;
+  --adjacent: #7fc29b;
+  --stage-ideas: #f07a3e;
+  --stage-script: #e3a54a;
+  --stage-editing: #c9a36b;
+  --stage-published: #7fc29b;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.35), 0 0 0 1px rgb(255 240 220 / 0.03);
+  --shadow-2:
+    0 2px 4px rgb(0 0 0 / 0.35), 0 12px 32px -8px rgb(0 0 0 / 0.5),
+    0 0 0 1px rgb(255 240 220 / 0.035);
+  --shadow-3:
+    0 4px 12px rgb(0 0 0 / 0.45), 0 30px 70px -18px rgb(0 0 0 / 0.7),
+    0 0 0 1px rgb(255 240 220 / 0.05);
+  --shadow-ember:
+    0 10px 30px -6px var(--ember-glow), 0 0 0 1px rgb(255 160 110 / 0.18);
+  --glass: color-mix(in srgb, var(--surface) 72%, transparent);
+  --glass-line: color-mix(in srgb, #fff 8%, transparent);
+  --grain-opacity: 0.07;
+}

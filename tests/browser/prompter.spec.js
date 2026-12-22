@@ -208,7 +208,7 @@ test("opens the script directly, adjusts the reader and saves a recoverable reco
     };
   });
   await page.goto("./");
-  await expect(page.locator(".page-heading h1")).toContainText("Kho ý tưởng");
+  await expect(page.locator("#home-title")).toHaveText("Tuần này làm gì?");
   expect(
     requests.some((request) =>
       /\/prompter\/|prompter-.+\.(?:js|css)/.test(request.url()),
@@ -530,7 +530,8 @@ test("opens the script directly, adjusts the reader and saves a recoverable reco
   await expect(videoTab).toHaveAttribute("aria-current", "page");
   const navigation = page.locator(".mobile-nav:visible");
   if (await navigation.count()) {
-    await expect(navigation.locator("button.nav-item")).toHaveCount(5);
+    // Hôm nay, Ý tưởng, Kịch bản, Hoàn thiện, Đã đăng, Video.
+    await expect(navigation.locator("button.nav-item")).toHaveCount(6);
     expect(
       await navigation.evaluate((node) => node.scrollWidth <= node.clientWidth),
     ).toBe(true);

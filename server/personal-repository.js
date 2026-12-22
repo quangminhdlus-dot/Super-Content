@@ -64,6 +64,18 @@ export function personalRepository(admin, userId) {
       }
       return data || [];
     },
+    // Videos anh marked "Không đáng làm" in the extension (supabase/009): the weekly run
+    // leaves them out. Before 009 is applied there are none.
+    async skippedVideos() {
+      const { data, error } = await admin
+        .from("content_home_inbox")
+        .select("youtube_id")
+        .eq("user_id", userId)
+        .eq("verdict", "skip")
+        .limit(5000);
+      if (error) return [];
+      return (data || []).map((r) => r.youtube_id);
+    },
     async profile(id = undefined) {
       if (id === null) return null;
       if (id === undefined) {

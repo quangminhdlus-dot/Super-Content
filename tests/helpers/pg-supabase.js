@@ -33,6 +33,7 @@ export function pgSupabase(
     }
     select(columns = "*") {
       this.columns = columns;
+      this.selected = true;
       return this;
     }
     filter(name, operator, value) {
@@ -52,6 +53,21 @@ export function pgSupabase(
     in(name, list) {
       this.values.push(list);
       this.filters.push(`${column(name)} = any($${this.values.length})`);
+      return this;
+    }
+    is(name, value) {
+      if (value !== null)
+        throw new Error("pg-supabase: is() supports null only");
+      this.filters.push(`${column(name)} is null`);
+      return this;
+    }
+    // Writes used by server/video-brief.js (update one row, insert one row).
+    update(values) {
+      this.write = { kind: "update", values };
+      return this;
+    }
+    insert(row) {
+      this.write = { kind: "insert", values: row };
       return this;
     }
     order(name, { ascending = true } = {}) {
@@ -75,7 +91,38 @@ export function pgSupabase(
       this.mode = "single";
       return this;
     }
+    async runWrite() {
+      const { kind, values } = this.write;
+      const keys = Object.keys(values),
+        params = [...this.values];
+      const value = (v) => {
+        params.push(
+          v !== null && typeof v === "object" ? JSON.stringify(v) : v,
+        );
+        return `$${params.length}`;
+      };
+      const where = this.filters.length
+        ? ` where ${this.filters.join(" and ")}`
+        : "";
+      const sql =
+        kind === "update"
+          ? `update "${schema}"."${this.table}" t set ${keys.map((k) => `"${k}" = ${value(values[k])}`).join(",")}${where} returning to_jsonb(t) as r`
+          : `insert into "${schema}"."${this.table}" as t (${keys.map((k) => `"${k}"`).join(",")}) values (${keys.map((k) => value(values[k])).join(",")}) returning to_jsonb(t) as r`;
+      try {
+        stats.requests++;
+        const rows = (await db.query(sql, params)).rows.map((x) => x.r);
+        if (this.mode === "many")
+          return {
+            data: this.columns === "*" && !this.selected ? null : rows,
+            error: null,
+          };
+        return { data: rows[0] ?? null, error: null };
+      } catch (error) {
+        return { data: null, error: { message: String(error.message) } };
+      }
+    }
     async run() {
+      if (this.write) return this.runWrite();
       const sql = `select to_jsonb(t) as r from (select ${this.columns} from "${schema}"."${this.table}"${
         this.filters.length ? ` where ${this.filters.join(" and ")}` : ""
       }${this.orders.length ? ` order by ${this.orders.join(",")}` : ""} limit ${Math.min(

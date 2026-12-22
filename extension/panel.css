@@ -61,3 +61,35 @@ button:disabled { opacity: 0.6; cursor: default; }
 .recent small { display: block; color: var(--muted); }
 .star { color: var(--accent); }
 footer { margin-top: 8px; }
+
+/* Phân tích video đang xem (phần chính của bảng bên) */
+.video { margin: 4px 0 10px; }
+.video b { display: block; font-size: 15px; line-height: 1.35; }
+.video small { display: block; color: var(--muted); margin-top: 2px; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.tag { background: color-mix(in srgb, var(--accent) 18%, transparent); border-radius: 999px; padding: 1px 9px; font-size: 12px; }
+.empty { color: var(--muted); background: var(--card); border-radius: 10px; padding: 12px; }
+button.big { width: 100%; padding: 10px; font-size: 15px; }
+button.link { border: 0; background: none; padding: 4px 0; color: var(--muted); text-decoration: underline; font-size: 12.5px; }
+.block { background: var(--card); border-radius: 10px; padding: 12px; margin: 10px 0; border: 0; }
+.block h3 { margin: 0 0 8px; font-size: 14.5px; }
+.summary { margin: 0; padding-left: 20px; }
+.summary li { margin: 0 0 7px; }
+.ts { color: var(--accent); font-weight: 600; border: 0; background: none; padding: 0 4px 0 0; font: inherit; cursor: pointer; }
+.ts:hover { text-decoration: underline; }
+.debate + .debate { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.debate > b { display: block; margin-bottom: 6px; }
+.sides { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.sides div { background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; font-size: 12.5px; }
+.sides div b { display: block; }
+.bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin: 6px 0 2px; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+.quote { font-style: italic; color: var(--muted); font-size: 12.5px; margin: 4px 0 0; }
+.fit { font-weight: 600; margin: 0 0 6px; }
+#titles { margin: 6px 0 0; padding-left: 20px; }
+.verdict { display: flex; gap: 8px; flex-wrap: wrap; }
+.collector { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; }
+.collector > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.collector > summary.bad { color: var(--danger); font-weight: 600; }
+.collector[open] > summary { margin-bottom: 4px; }
+@media (max-width: 300px) { .sides { grid-template-columns: 1fr; } }

@@ -71,3 +71,53 @@ export function visible(v, view) {
 export const fromResearch = (v) =>
   /^Nguồn: /.test(v?.notes || "") &&
   /^https:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//.test(v?.source_url || "");
+// Audience circle of an idea, kept as one line "Vòng: Vòng lõi" / "Vòng: Vòng lân cận" in its notes.
+export const CIRCLE_LABEL = { core: "Vòng lõi", adjacent: "Vòng lân cận" };
+const CIRCLE_LINE = /^Vòng: (Vòng lõi|Vòng lân cận)[ \t]*$/m;
+export function circleOf(v) {
+  const m = CIRCLE_LINE.exec(v?.notes || "");
+  return m ? (m[1] === CIRCLE_LABEL.core ? "core" : "adjacent") : null;
+}
+export function setCircle(v, circle) {
+  const kept = String(v.notes || "")
+    .split("\n")
+    .filter((line) => !CIRCLE_LINE.test(line))
+    .join("\n")
+    .replace(/\n+$/, "");
+  const notes = CIRCLE_LABEL[circle]
+    ? `${kept}${kept ? "\n" : ""}Vòng: ${CIRCLE_LABEL[circle]}`
+    : kept;
+  return { ...v, notes };
+}
+// Compares the circle mix of the 20 newest live ideas/videos with the core target share.
+export function circleBalance(videos, target = 70, size = 20) {
+  const recent = videos
+    .filter((v) => !v.deleted_at && !v.archived_at && !v.purged_at)
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+    .slice(0, size);
+  let core = 0,
+    adjacent = 0;
+  for (const v of recent) {
+    const c = circleOf(v);
+    if (c === "core") core++;
+    else if (c === "adjacent") adjacent++;
+  }
+  const tagged = core + adjacent,
+    share = Math.max(0, Math.min(100, Number(target) || 0)) / 100,
+    corePct = tagged ? Math.round((core / tagged) * 100) : null;
+  // Smallest number of new ideas of the short circle that brings the mix back to the target.
+  let need = null;
+  if (tagged && core / tagged < share - 1e-9 && share < 1)
+    need = { circle: "core", count: Math.ceil((share * tagged - core) / (1 - share)) };
+  else if (tagged && core / tagged > share + 1e-9 && share > 0)
+    need = { circle: "adjacent", count: Math.ceil(core / share - tagged) };
+  return {
+    total: recent.length,
+    core,
+    adjacent,
+    untagged: recent.length - tagged,
+    corePct,
+    target: Math.round(share * 100),
+    need,
+  };
+}

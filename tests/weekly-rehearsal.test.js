@@ -163,6 +163,29 @@ test("diễn tập: kho tạm đầy video của lượt khác trong ngày khôn
   );
 });
 
+test("diễn tập: video anh bấm Không đáng làm trong tiện ích không lên trang tuần sau", async (t) => {
+  quiet(t);
+  const size = { followed: 12, unknown: 150, home: 120 };
+  const stage = await createStage(size);
+  const first = await runWeekly(stage, { provider: "openai" });
+  assert.equal(first.failure, null);
+  const skipped = first.picks.slice(0, 3).map((p) => p.youtube_id);
+  assert.equal(skipped.length, 3);
+  for (const id of skipped)
+    await stage.db.query(
+      `insert into super_content.content_home_inbox(user_id,youtube_id,surfaces,seen_count,seen_days,verdict)
+         values($1,$2,'{analyze}',0,0,'skip')
+       on conflict (user_id,youtube_id) do update set verdict='skip'`,
+      [stage.userId, id],
+    );
+  await passTime(stage, 1);
+  const second = await runWeekly(stage, { provider: "openai" });
+  assert.equal(second.failure, null);
+  const shown = new Set(second.picks.map((p) => p.youtube_id));
+  for (const id of skipped) assert.equal(shown.has(id), false, `${id} vẫn lên trang`);
+  assert.ok(second.picks.length >= 10, "những chỗ trống được video khác lấp vào");
+});
+
 test("diễn tập: AI chậm hoặc không có khóa AI thì lượt tuần vẫn kết thúc, kèm cảnh báo rõ", async (t) => {
   quiet(t);
   const size = { followed: 8, unknown: 150 };

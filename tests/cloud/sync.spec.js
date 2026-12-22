@@ -77,6 +77,8 @@ test("two browser sessions: sync, durable failed writes, conflict resolution, ac
     await expect(page.locator("[data-status]").first()).toHaveText(
       "Đã đồng bộ",
     );
+    // App mở ở màn Hôm nay; kiểm đồng bộ trên danh sách Kho ý tưởng như trước.
+    await page.locator('[data-view="ideas"]:visible').click();
     return page;
   }
   const a = await client("a@example.com");
