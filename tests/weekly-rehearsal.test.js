@@ -16,6 +16,7 @@ import {
 import { circleOfTitle } from "./helpers/youtube-world.js";
 import { CACHE_MAX } from "../server/personal-repository.js";
 import { weeklyRunner } from "../server/weekly-runner.js";
+import { pgSupabase, REAL_BODY_LIMIT } from "./helpers/pg-supabase.js";
 
 const quiet = (t) => {
   t.mock.method(console, "info", () => {});
@@ -98,6 +99,8 @@ function assertHealthy(r, { followed, ai = true, shorts = true } = {}) {
   }
   // The heaviest step leaves room inside the server's 85 seconds (pure computing here).
   assert.ok(r.byType.evaluate.slowest < 20000);
+  // Every call stays under what the real Supabase takes (23/12/2026: 4.5 MB refused).
+  assert.ok(r.database.maxBody <= REAL_BODY_LIMIT);
   // The run explains itself in numbers.
   assert.equal(r.runReport.pool_truncated, false);
   assert.equal(r.runReport.searches_planned, 24);
@@ -182,8 +185,12 @@ test("diễn tập: video anh bấm Không đáng làm trong tiện ích không 
   const second = await runWeekly(stage, { provider: "openai" });
   assert.equal(second.failure, null);
   const shown = new Set(second.picks.map((p) => p.youtube_id));
-  for (const id of skipped) assert.equal(shown.has(id), false, `${id} vẫn lên trang`);
-  assert.ok(second.picks.length >= 10, "những chỗ trống được video khác lấp vào");
+  for (const id of skipped)
+    assert.equal(shown.has(id), false, `${id} vẫn lên trang`);
+  assert.ok(
+    second.picks.length >= 10,
+    "những chỗ trống được video khác lấp vào",
+  );
 });
 
 test("diễn tập: AI chậm hoặc không có khóa AI thì lượt tuần vẫn kết thúc, kèm cảnh báo rõ", async (t) => {
@@ -269,4 +276,29 @@ test("diễn tập: đường chạy của GitHub Actions (weeklyRunner) đi tr�
     )
   ).rows[0].n;
   assert.ok(picks >= 12);
+});
+
+test("diễn tập: Supabase từ chối một lần ghi thì bước dừng có lý do và nhả khóa, lần sau chạy tiếp được", async (t) => {
+  quiet(t);
+  // Real run 23/12/2026: the scoring commit was refused, the step never released its lease,
+  // and the next two tries met JOB_BUSY. Here every call over 20 KB is refused.
+  const stage = await createStage({ followed: 12, unknown: 300 });
+  const strict = {
+    ...stage,
+    admin: pgSupabase(stage.db, "super_content", undefined, {
+      maxBodyBytes: 20000,
+    }),
+  };
+  const r = await runWeekly(strict, { provider: "openai" });
+  assert.equal(r.completed, false);
+  assert.match(r.failure, /PERSONAL_DATABASE/);
+  assert.doesNotMatch(r.failure, /bị khóa/);
+  const job = (
+    await stage.db.query(
+      "select status,lease_token from super_content.content_research_jobs where id=$1",
+      [r.job.id],
+    )
+  ).rows[0];
+  assert.equal(job.status, "paused");
+  assert.equal(job.lease_token, null);
 });

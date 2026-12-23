@@ -9,13 +9,18 @@ const column = (name) =>
     : `"${name}"`;
 // "latency" mimics the real path (Render's small server, network, PostgREST): a fixed time
 // per request plus a time per row returned. Zero by default.
+// "maxBodyBytes" mimics the request size the real Supabase accepts: on 23/12/2026 it took a
+// 4.5 MB call to commit_content_research_step 14.6 seconds and answered 500, while calls up
+// to 0.4 MB passed. The stand-in refuses anything over 1 MB, to keep a safety margin.
+export const REAL_BODY_LIMIT = 1_000_000;
 export function pgSupabase(
   db,
   schema = "super_content",
   latency = { requestMs: 0, rowMs: 0 },
+  { maxBodyBytes = REAL_BODY_LIMIT } = {},
 ) {
   const signatures = new Map();
-  const stats = { requests: 0, rows: 0, rpc: {} };
+  const stats = { requests: 0, rows: 0, rpc: {}, maxBody: 0 };
   const wait = (rows) => {
     const ms = latency.requestMs + rows * latency.rowMs;
     return ms > 0 ? new Promise((done) => setTimeout(done, ms)) : null;
@@ -184,7 +189,16 @@ export function pgSupabase(
           parts.push(`"${key}" => $${values.length}::${type}`);
         }
         const call = `"${schema}"."${name}"(${parts.join(",")})`;
+        const body = Buffer.byteLength(JSON.stringify(args));
+        stats.maxBody = Math.max(stats.maxBody, body);
         stats.requests++;
+        if (body > maxBodyBytes)
+          return {
+            data: null,
+            error: {
+              message: `Request body ${body} bytes is over the ${maxBodyBytes} bytes the real Supabase takes`,
+            },
+          };
         stats.rpc[name] = (stats.rpc[name] || 0) + 1;
         await wait(0);
         if (s.returns === "void") {

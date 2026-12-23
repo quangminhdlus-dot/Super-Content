@@ -15,6 +15,22 @@ export const CACHE_MAX = 20000;
 // Rows of other runs of the same day add peers and earlier search results; the newest
 // few are enough. Real run 13/12/2026: reading 18,168 rows took most of a step.
 export const CACHE_OTHER_MAX = 2000;
+// The most one commit sends to Supabase (see commit).
+export const COMMIT_MAX_BYTES = 350000;
+function splitBySize(items, max) {
+  const parts = [[]];
+  let size = 0;
+  for (const item of items) {
+    const bytes = Buffer.byteLength(JSON.stringify(item));
+    if (size + bytes > max && parts[parts.length - 1].length) {
+      parts.push([]);
+      size = 0;
+    }
+    parts[parts.length - 1].push(item);
+    size += bytes;
+  }
+  return parts;
+}
 const single = (value) => (Array.isArray(value) ? value[0] : value);
 export function personalRepository(admin, userId) {
   const query = (table) => admin.from(table).select("*").eq("user_id", userId);
@@ -219,21 +235,38 @@ export function personalRepository(admin, userId) {
         error = null,
       } = {},
     ) {
-      return single(
-        check(
-          await admin.rpc("commit_content_research_step", {
-            p_user_id: userId,
-            p_job_id: job.id,
-            p_token: job.lease_token,
-            p_items: items,
-            p_task: task,
-            p_done: done,
-            p_units: units,
-            p_channel: channel,
-            p_error: error,
-          }),
-        ),
-      );
+      const send = (part, last) =>
+        admin.rpc("commit_content_research_step", {
+          p_user_id: userId,
+          p_job_id: job.id,
+          p_token: job.lease_token,
+          p_items: part,
+          // Parts before the last leave the step where it is and only save their items.
+          p_task: last ? task : job.tasks[job.cursor],
+          p_done: last ? done : false,
+          p_units: last ? units : 0,
+          p_channel: last ? channel : null,
+          p_error: error,
+        });
+      // A scoring step only changes the assessment: the database reads youtube_id, analysis
+      // and proposed of each item and nothing else (supabase/003). Whole rows made the weekly
+      // scoring commit 4.5 MB on 23/12/2026; Supabase took 14.6 seconds and refused it.
+      const scoring = !error && job.tasks?.[job.cursor]?.type === "evaluate";
+      if (scoring)
+        items = items.map(({ youtube_id, analysis, proposed }) => ({
+          youtube_id,
+          analysis,
+          proposed,
+        }));
+      // Even slim, 1,500 scored videos are about 2.7 MB: send them in parts under
+      // COMMIT_MAX_BYTES. Each part releases the lease, so the next part claims it again
+      // (and the caller's job keeps the newest lease, for its own error report).
+      const parts = scoring ? splitBySize(items, COMMIT_MAX_BYTES) : [items];
+      for (let i = 0; i < parts.length - 1; i++) {
+        check(await send(parts[i], false));
+        job.lease_token = (await this.claim(job.id)).lease_token;
+      }
+      return single(check(await send(parts[parts.length - 1], true)));
     },
   };
 }

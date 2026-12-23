@@ -203,7 +203,7 @@ export async function stepResearchJob(
         );
       const row = await personal.channel(task.row_id);
       if (!row || !row.enabled || row.duplicate_of)
-        return personal.commit(job, {});
+        return await personal.commit(job, {});
       let resolved;
       try {
         resolved =
@@ -217,7 +217,7 @@ export async function stepResearchJob(
       } catch (error) {
         // A wrong handle must not stall the whole batch: record the check and move on.
         if (error?.code !== "CHANNEL_NOT_FOUND") throw error;
-        return personal.commit(job, {
+        return await personal.commit(job, {
           units: youtube.units,
           channel: { row_id: row.id, id: null, title: "", uploads: null },
         });
@@ -231,7 +231,7 @@ export async function stepResearchJob(
             c.youtube_channel_id === resolved.id,
         )
       )
-        return personal.commit(job, {
+        return await personal.commit(job, {
           channel: { ...resolved, row_id: row.id },
           units: youtube.units,
         });
@@ -271,7 +271,7 @@ export async function stepResearchJob(
         latest,
       };
       const done = !page.nextPageToken || reached || next.pages >= 3;
-      return personal.commit(job, {
+      return await personal.commit(job, {
         items: items.map((v) => ({
           ...v,
           sources: [`Kênh: ${resolved.title}`],
@@ -317,7 +317,8 @@ export async function stepResearchJob(
         console.warn(
           JSON.stringify({ event: "discover_skipped", code: error.code }),
         );
-        if (!ids.length) return personal.commit(job, { units: youtube.units });
+        if (!ids.length)
+          return await personal.commit(job, { units: youtube.units });
       }
       const videos = await youtube.details([...new Set(ids)]),
         subscribers = new Map();
@@ -329,7 +330,7 @@ export async function stepResearchJob(
       } catch (error) {
         if (!(error instanceof ResearchError)) throw error;
       }
-      return personal.commit(job, {
+      return await personal.commit(job, {
         items: videos.map((v) => ({
           ...v,
           channel_subscribers: subscribers.get(v.channel_id) ?? null,
@@ -347,7 +348,8 @@ export async function stepResearchJob(
           HOME_MAX,
         ),
         part = rows.slice(task.offset, task.offset + HOME_PER_STEP);
-      if (!part.length) return personal.commit(job, { units: youtube.units });
+      if (!part.length)
+        return await personal.commit(job, { units: youtube.units });
       const meta = new Map(part.map((r) => [r.youtube_id, r])),
         videos = await youtube.details(part.map((r) => r.youtube_id)),
         next = task.offset + HOME_PER_STEP,
@@ -362,7 +364,7 @@ export async function stepResearchJob(
       } catch (error) {
         if (!(error instanceof ResearchError)) throw error;
       }
-      return personal.commit(job, {
+      return await personal.commit(job, {
         items: videos.map((v) => {
           const r = meta.get(v.youtube_id);
           return {
@@ -459,7 +461,8 @@ export async function stepResearchJob(
         order = [...homeOrder, ...searchOrder],
         batch = order.slice(0, BASELINE_PER_STEP),
         homeBatch = new Set(homeOrder);
-      if (!batch.length) return personal.commit(job, { units: youtube.units });
+      if (!batch.length)
+        return await personal.commit(job, { units: youtube.units });
       const info = await youtube.channelsInfo(batch),
         items = [];
       for (const c of info) {
@@ -475,7 +478,7 @@ export async function stepResearchJob(
       }
       for (const id of batch) (homeBatch.has(id) ? doneHome : done).add(id);
       const remaining = order.length > batch.length;
-      return personal.commit(job, {
+      return await personal.commit(job, {
         items,
         task: { ...task, done: [...done], done_home: [...doneHome] },
         done: !remaining,
@@ -491,7 +494,7 @@ export async function stepResearchJob(
         );
       const ids = await youtube.search(task.keyword, job.settings),
         videos = await youtube.details(ids);
-      return personal.commit(job, {
+      return await personal.commit(job, {
         items: videos.map((v) => ({
           ...v,
           sources: [`Từ khóa: ${task.keyword}`],
@@ -711,7 +714,7 @@ export async function stepResearchJob(
             },
           }));
       evaluated.sort((a, b) => b.analysis.score - a.analysis.score);
-      return personal.commit(job, {
+      return await personal.commit(job, {
         items: [
           ...excludedItems.slice(0, EVALUATE_COMMIT_MAX),
           ...evaluated.map((v, i) => ({
@@ -773,7 +776,7 @@ export async function stepResearchJob(
     }
     // Rule scores for every candidate (best first, under the database limit); the AI step
     // then reads only the shortlist: the titles that can reach the page.
-    return personal.commit(job, {
+    return await personal.commit(job, {
       items: [
         // Starred videos first, so the database limit never cuts them off.
         ...[
@@ -1061,7 +1064,7 @@ async function aiStep(
       v.analysis = { ...v.analysis, weekly_report: report };
   }
   // Preserve original collection time and avoid creating a fabricated fresh statistics snapshot.
-  return personal.commit(job, {
+  return await personal.commit(job, {
     items: candidates.map((v) => ({
       ...v,
       analysis: { ...v.analysis, evaluation_warnings: warnings },
