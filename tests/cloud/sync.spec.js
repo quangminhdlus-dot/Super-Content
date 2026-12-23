@@ -102,7 +102,9 @@ test("two browser sessions: sync, durable failed writes, conflict resolution, ac
   );
   await b.reload();
   await b.locator(".video-main").click();
-  await expect(b.locator("#idea-content")).toHaveValue("Bản thiết bị chưa đồng bộ");
+  await expect(b.locator("#idea-content")).toHaveValue(
+    "Bản thiết bị chưa đồng bộ",
+  );
   failSecond = false;
   await b.locator(".local-notice button").click();
   await expect(b.locator("[data-status]").first()).toContainText("xung đột");
@@ -155,10 +157,20 @@ test("two browser sessions: sync, durable failed writes, conflict resolution, ac
     };
     // Browser speech recognition is now used inside the idea editor.
     window.webkitSpeechRecognition = class {
-      constructor() { this.interimResults = false; this.continuous = false; }
-      start() { window.inlineSpeech = this; this.onstart?.(); }
-      stop() { this.onend?.(); }
-      abort() { this.onend?.(); }
+      constructor() {
+        this.interimResults = false;
+        this.continuous = false;
+      }
+      start() {
+        window.inlineSpeech = this;
+        this.onstart?.();
+      }
+      stop() {
+        this.onend?.();
+      }
+      abort() {
+        this.onend?.();
+      }
     };
     window.SpeechRecognition = window.webkitSpeechRecognition;
     const script = document.querySelector("#idea-content");
@@ -166,9 +178,15 @@ test("two browser sessions: sync, durable failed writes, conflict resolution, ac
     script.setSelectionRange(0, 0);
   });
   await a.setViewportSize({ width: 390, height: 844 });
-  await a.getByRole("button", { name: "Bắt đầu nhập giọng nói cho Nội dung ý tưởng" }).click();
+  await a
+    .getByRole("button", {
+      name: "Bắt đầu nhập giọng nói cho Nội dung ý tưởng",
+    })
+    .click();
   await expect(a.locator("#voice-dialog")).toHaveCount(0);
-  await expect(a.getByRole("button", { name: "Dừng nhập giọng nói cho Nội dung ý tưởng" })).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    a.getByRole("button", { name: "Dừng nhập giọng nói cho Nội dung ý tưởng" }),
+  ).toHaveAttribute("aria-pressed", "true");
   await a.evaluate(() => {
     window.inlineSpeech.onresult?.({
       results: [{ 0: { transcript: "Thêm ý" }, isFinal: false }],
@@ -180,12 +198,27 @@ test("two browser sessions: sync, durable failed writes, conflict resolution, ac
       results: [{ 0: { transcript: "Thêm ý này." }, isFinal: true }],
     });
   });
-  await expect(a.locator("#idea-content")).toHaveValue("Thêm ý này. Giữ bản gốc");
-  await a.getByRole("button", { name: "Dừng nhập giọng nói cho Nội dung ý tưởng" }).click();
-  await expect(a.getByRole("button", { name: "Bắt đầu nhập giọng nói cho Nội dung ý tưởng" })).toHaveAttribute("aria-pressed", "false");
-  await expect.poll(() => [...server.values()][0].notes).toBe("Thêm ý này. Giữ bản gốc");
-  expect(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await a.screenshot({ path: "test-results/live-dictation-review.png", fullPage: true });
+  await expect(a.locator("#idea-content")).toHaveValue(
+    "Thêm ý này. Giữ bản gốc",
+  );
+  await a
+    .getByRole("button", { name: "Dừng nhập giọng nói cho Nội dung ý tưởng" })
+    .click();
+  await expect(
+    a.getByRole("button", {
+      name: "Bắt đầu nhập giọng nói cho Nội dung ý tưởng",
+    }),
+  ).toHaveAttribute("aria-pressed", "false");
+  await expect
+    .poll(() => [...server.values()][0].notes)
+    .toBe("Thêm ý này. Giữ bản gốc");
+  expect(
+    await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  ).toBe(true);
+  await a.screenshot({
+    path: "test-results/live-dictation-review.png",
+    fullPage: true,
+  });
   // One-tap microphone creates an entirely new idea without opening the add form.
   await a.evaluate(() => {
     const oscillator = window.voiceTestAudio.createOscillator();
@@ -198,9 +231,14 @@ test("two browser sessions: sync, durable failed writes, conflict resolution, ac
   const beforeQuick = await a.evaluate(() => window.voiceTestBytes);
   // Floating capture is intentionally available only on the Ideas list, not inside editors.
   await a.locator("[data-action=back]").click();
-  await expect(a.getByRole("button", { name: "Ghi ý tưởng nhanh" })).toBeVisible();
+  await expect(
+    a.getByRole("button", { name: "Ghi ý tưởng nhanh" }),
+  ).toBeVisible();
   await a.getByRole("button", { name: "Ghi ý tưởng nhanh" }).click();
-  await expect(a.locator("#voice-dialog")).toHaveAttribute("data-voice-phase", "recording");
+  await expect(a.locator("#voice-dialog")).toHaveAttribute(
+    "data-voice-phase",
+    "recording",
+  );
   await expect(a.locator("#voice-limit")).toHaveText("10:00");
   // Regression: background cloud sync must never discard an ongoing recording.
   await a.evaluate(() => {
@@ -216,10 +254,17 @@ test("two browser sessions: sync, durable failed writes, conflict resolution, ac
     window.dispatchEvent(new Event("online"));
   });
   await a.waitForTimeout(1800);
-  await expect(a.locator("#voice-dialog")).toHaveAttribute("data-voice-phase", "recording");
-  expect(await a.locator("#quick-idea-content").evaluate((el) => el.isConnected)).toBe(true);
+  await expect(a.locator("#voice-dialog")).toHaveAttribute(
+    "data-voice-phase",
+    "recording",
+  );
+  expect(
+    await a.locator("#quick-idea-content").evaluate((el) => el.isConnected),
+  ).toBe(true);
   expect(await a.evaluate(() => window.unexpectedVoiceDiscardPrompts)).toBe(0);
-  await expect.poll(() => a.evaluate(() => window.voiceTestBytes)).toBeGreaterThan(beforeQuick);
+  await expect
+    .poll(() => a.evaluate(() => window.voiceTestBytes))
+    .toBeGreaterThan(beforeQuick);
   await a.getByRole("button", { name: "Gửi bản ghi" }).click();
   // Single tap finishes capture, saves polished text, and returns to the ideas inbox.
   await expect(a.locator("#voice-dialog")).toHaveCount(0);
@@ -229,13 +274,23 @@ test("two browser sessions: sync, durable failed writes, conflict resolution, ac
   await expect(a.locator(".page-heading h1")).toContainText("Kho ý tưởng");
   await expect(a.locator(".video-row")).toHaveCount(2);
   await expect(a.locator(".video-row").first()).toContainText("Thêm ý này.");
-  await expect.poll(() => [...server.values()].find(v => v.title !== "Video chung")?.title?.length || 0).toBeGreaterThan(0);
-  const quickSaved = [...server.values()].find(v => v.title !== "Video chung");
+  await expect
+    .poll(
+      () =>
+        [...server.values()].find((v) => v.title !== "Video chung")?.title
+          ?.length || 0,
+    )
+    .toBeGreaterThan(0);
+  const quickSaved = [...server.values()].find(
+    (v) => v.title !== "Video chung",
+  );
   expect(quickSaved.notes).toBe("Thêm ý này.");
   expect(quickSaved.published_at).toBeNull();
   await a.evaluate(() => window.voiceTestAudio.close());
   await a.reload();
   await a.locator(".video-main").filter({ hasText: "Video chung" }).click();
-  await expect(a.locator("#idea-content")).toHaveValue("Thêm ý này. Giữ bản gốc");
+  await expect(a.locator("#idea-content")).toHaveValue(
+    "Thêm ý này. Giữ bản gốc",
+  );
   for (const context of clients) await context.close();
 });

@@ -16,7 +16,11 @@ async function mockKeyboardAndSpeech(page) {
       // The fallback test below separately verifies missing visualViewport.
     }
     window.testVisualViewport = viewport;
-    window.setTestKeyboard = ({ height, offsetTop = 0, width = viewport.width }) => {
+    window.setTestKeyboard = ({
+      height,
+      offsetTop = 0,
+      width = viewport.width,
+    }) => {
       viewport.height = height;
       viewport.offsetTop = offsetTop;
       viewport.width = width;
@@ -29,8 +33,12 @@ async function mockKeyboardAndSpeech(page) {
         window.recognizers.push(this);
         this.onstart?.();
       }
-      stop() { this.onend?.(); }
-      abort() { this.onend?.(); }
+      stop() {
+        this.onend?.();
+      }
+      abort() {
+        this.onend?.();
+      }
       emit(text) {
         this.onresult?.({
           results: [{ 0: { transcript: text }, isFinal: true }],
@@ -51,7 +59,9 @@ async function openIdea(page) {
   await page.locator(".video-main").first().click();
 }
 
-test("iPhone 16 Pro Max viewport: mic rises above keyboard when caret enters idea text and preserves insertion point", async ({ page }) => {
+test("iPhone 16 Pro Max viewport: mic rises above keyboard when caret enters idea text and preserves insertion point", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 440, height: 956 });
   await mockKeyboardAndSpeech(page);
   await openIdea(page);
@@ -64,9 +74,13 @@ test("iPhone 16 Pro Max viewport: mic rises above keyboard when caret enters ide
     el.setSelectionRange(4, 4);
   });
 
-  await page.evaluate(() => window.setTestKeyboard({
-    width: 440, height: 475, offsetTop: 22,
-  }));
+  await page.evaluate(() =>
+    window.setTestKeyboard({
+      width: 440,
+      height: 475,
+      offsetTop: 22,
+    }),
+  );
   await expect(mic).toHaveClass(/keyboard-mic-visible/);
   await expect(mic).toHaveCSS("position", "fixed");
   const box = await mic.boundingBox();
@@ -86,7 +100,9 @@ test("iPhone 16 Pro Max viewport: mic rises above keyboard when caret enters ide
   await expect(mic).toHaveAttribute("aria-pressed", "false");
 });
 
-test("mic follows Safari visual viewport scroll and restores original bottom when keyboard closes", async ({ page }) => {
+test("mic follows Safari visual viewport scroll and restores original bottom when keyboard closes", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockKeyboardAndSpeech(page);
   await openIdea(page);
@@ -98,30 +114,47 @@ test("mic follows Safari visual viewport scroll and restores original bottom whe
     el.setSelectionRange(el.value.length, el.value.length);
     window.scrollTo(0, document.body.scrollHeight);
   });
-  await page.evaluate(() => window.setTestKeyboard({
-    width: 390, height: 390, offsetTop: 110,
-  }));
+  await page.evaluate(() =>
+    window.setTestKeyboard({
+      width: 390,
+      height: 390,
+      offsetTop: 110,
+    }),
+  );
   await expect(mic).toHaveClass(/keyboard-mic-visible/);
-  let buttonTop = await mic.evaluate(el => el.getBoundingClientRect().top);
+  let buttonTop = await mic.evaluate((el) => el.getBoundingClientRect().top);
   expect(Math.abs(buttonTop - (110 + 390 - 55 - 14))).toBeLessThanOrEqual(2);
 
-  await page.evaluate(() => window.setTestKeyboard({
-    width: 390, height: 460, offsetTop: 45,
-  }));
-  await expect.poll(() => mic.evaluate(el => el.getBoundingClientRect().top))
+  await page.evaluate(() =>
+    window.setTestKeyboard({
+      width: 390,
+      height: 460,
+      offsetTop: 45,
+    }),
+  );
+  await expect
+    .poll(() => mic.evaluate((el) => el.getBoundingClientRect().top))
     .toBe(45 + 460 - 55 - 14);
 
   // WebKit can leave stale offsetTop after dismissal. Full height must win.
-  await page.evaluate(() => window.setTestKeyboard({
-    width: 390, height: 844, offsetTop: 24,
-  }));
+  await page.evaluate(() =>
+    window.setTestKeyboard({
+      width: 390,
+      height: 844,
+      offsetTop: 24,
+    }),
+  );
   await expect(mic).not.toHaveClass(/keyboard-mic-visible/);
   await expect(mic).toHaveCSS("position", "fixed");
   await expect(mic).not.toHaveCSS("bottom", "auto");
-  await expect(page.locator("#idea-content")).toHaveValue("Tôi bắt đầu hôm nay");
+  await expect(page.locator("#idea-content")).toHaveValue(
+    "Tôi bắt đầu hôm nay",
+  );
 });
 
-test("add-idea dialog microphone also remains above keyboard without losing text", async ({ page }) => {
+test("add-idea dialog microphone also remains above keyboard without losing text", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockKeyboardAndSpeech(page);
   await page.goto("./");
@@ -129,10 +162,14 @@ test("add-idea dialog microphone also remains above keyboard without losing text
   const mic = page.locator("#dialog .voice-icon-only");
   const field = page.locator("#new-idea-content");
   await field.fill("Nội dung chuẩn bị ghi âm");
-  await field.evaluate(el => el.setSelectionRange(8, 8));
-  await page.evaluate(() => window.setTestKeyboard({
-    width: 390, height: 415, offsetTop: 15,
-  }));
+  await field.evaluate((el) => el.setSelectionRange(8, 8));
+  await page.evaluate(() =>
+    window.setTestKeyboard({
+      width: 390,
+      height: 415,
+      offsetTop: 15,
+    }),
+  );
   await expect(mic).toHaveClass(/keyboard-mic-visible/);
   await expect(mic).toHaveCSS("position", "fixed");
   const box = await mic.boundingBox();
@@ -144,27 +181,42 @@ test("add-idea dialog microphone also remains above keyboard without losing text
   await expect(field).toHaveValue("Nội dung tuyệt vời chuẩn bị ghi âm");
 });
 
-test("rotating to touch landscape recalculates keyboard position rather than keeping portrait height", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "mobile", "Landscape iPhone requires a touch device");
+test("rotating to touch landscape recalculates keyboard position rather than keeping portrait height", async ({
+  page,
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "mobile",
+    "Landscape iPhone requires a touch device",
+  );
   await page.setViewportSize({ width: 390, height: 844 });
   await mockKeyboardAndSpeech(page);
   await openIdea(page);
   const field = page.locator("#idea-content");
   const mic = page.locator(".idea-dictation-float");
   await field.focus();
-  await page.evaluate(() => window.setTestKeyboard({
-    width: 390, height: 435,
-  }));
+  await page.evaluate(() =>
+    window.setTestKeyboard({
+      width: 390,
+      height: 435,
+    }),
+  );
   await expect(mic).toHaveClass(/keyboard-mic-visible/);
 
   await page.setViewportSize({ width: 844, height: 390 });
-  await page.evaluate(() => window.setTestKeyboard({
-    width: 844, height: 390,
-  }));
+  await page.evaluate(() =>
+    window.setTestKeyboard({
+      width: 844,
+      height: 390,
+    }),
+  );
   await expect(mic).not.toHaveClass(/keyboard-mic-visible/);
-  await page.evaluate(() => window.setTestKeyboard({
-    width: 844, height: 205, offsetTop: 15,
-  }));
+  await page.evaluate(() =>
+    window.setTestKeyboard({
+      width: 844,
+      height: 205,
+      offsetTop: 15,
+    }),
+  );
   await expect(mic).toHaveClass(/keyboard-mic-visible/);
   const box = await mic.boundingBox();
   expect(box.y + box.height).toBeLessThan(15 + 205);

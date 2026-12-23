@@ -1,3 +1,4 @@
+import { evaluateTwoSteps } from "./helpers/two-steps.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -91,7 +92,9 @@ test("weekly job reads every followed channel for the last 30 days, then discove
   const types = started.tasks.map((t) => t.type);
   assert.deepEqual(types.slice(0, 2), ["channel", "channel"]);
   assert.equal(types.filter((t) => t === "discover").length, 24);
-  assert.deepEqual(types.slice(-2), ["baselines", "evaluate"]);
+  // Unknown channels are judged by subscribers read with the search: no baselines step.
+  assert.deepEqual(types.slice(-1), ["evaluate"]);
+  assert.ok(!types.includes("baselines"));
   assert.equal(
     (Date.parse(started.settings.published_before) -
       Date.parse(started.settings.discovery_after)) /
@@ -191,15 +194,11 @@ test("weekly evaluation drops excluded noise by code before AI, then tags picks 
       content: { ...defaultCriteria(), exclude: "# Noise\naffirmations" },
     }),
     channels: async () => [{ enabled: true, youtube_channel_id: channelId }],
-    commit: async (_job, result) => {
-      committed = result;
-      return { ...job, status: "completed" };
-    },
+    commit: async () => ({ ...job, status: "completed" }),
   };
-  await stepResearchJob(
+  committed = await evaluateTwoSteps(
     { history: async () => [] },
     personal,
-    "job",
     {},
     {
       now: Date.parse("2026-11-08T12:00:00Z"),
@@ -414,7 +413,7 @@ test("weekly AI reads only the videos that can be shown (at most 15), never the 
     collected_at: "2026-11-08T00:00:00Z",
   }));
   let aiCalls = 0;
-  await stepResearchJob(
+  await evaluateTwoSteps(
     { history: async () => [] },
     {
       claim: async () => job,
@@ -424,7 +423,6 @@ test("weekly AI reads only the videos that can be shown (at most 15), never the 
       channels: async () => [{ enabled: true, youtube_channel_id: channelId }],
       commit: async () => ({ ...job, status: "completed" }),
     },
-    "job",
     { openaiKey: "server-only", youtubeKey: "test" },
     {
       now: Date.parse("2026-11-08T12:00:00Z"),

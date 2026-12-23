@@ -28,13 +28,14 @@ Lệnh `npm run rehearse` chạy hai lượt tuần trong cùng một ngày và 
 1. Chạy xong, không bước nào dừng (PR 33, 35).
 2. Số lần gọi máy chủ có trần, không có bước nào lặp vô hạn (PR 36).
 3. Dùng không quá 1.250 đơn vị YouTube API và không quá 60 lần tìm kiếm.
-4. Đo mức thường cho tối đa 30 kênh lạ từ tìm kiếm (PR 36) và tối đa 30 kênh lạ từ trang chủ YouTube (tiện ích Chrome) mỗi lượt.
+4. Không còn bước đọc video cũ của kênh lạ (bỏ từ 13/12/2026, sau PR 34 và 36). Kênh lạ từ tìm kiếm và từ trang chủ YouTube (tiện ích Chrome) được chấm bằng lượt xem so với số người đăng ký, đọc cùng lúc với video.
 5. Mọi video 30 ngày của kênh theo dõi đều được chấm (PR 34 và trần 10.000 dòng sau đó).
 6. Trang có đủ 12 video dài, Shorts tách riêng, có video của kênh theo dõi.
 7. Rác từ tìm kiếm không lên trang và không vào Kênh gợi ý, với cả OpenAI lẫn Claude (PR 37).
-8. AI gọi không quá 30 lần mỗi lượt; AI chậm hoặc thiếu khóa thì lượt tuần vẫn kết thúc kèm cảnh báo.
+8. AI gọi không quá khoảng 50 lần mỗi lượt (đọc thêm khi AI đọc kỹ loại nhiều); AI chậm hoặc thiếu khóa thì lượt tuần vẫn kết thúc kèm cảnh báo.
 9. Video từ tiện ích Chrome (`content_home_inbox`) vào vòng chấm; video anh bấm sao được AI chấm ở vòng riêng, tối đa 5 video, không chiếm chỗ 12 video dài.
 10. Lượt tuần tự báo số liệu của nó (`weekly_report`), không cắt bớt dữ liệu trong im lặng.
+11. Khi máy chủ đọc kho chậm như Render thật, AI vẫn có đủ thời gian của nó: phần chấm theo quy tắc và phần AI là hai bước riêng (lượt thật 13/12/2026 trên bản 04b1ce8: 0 lần gọi AI vì phần đọc 18.168 dòng đã dùng hết thời gian của bước). Diễn tập mô phỏng độ chậm bằng `latency` trong `runWeekly`.
 
 ## Quy trình từ nay
 
@@ -59,6 +60,15 @@ Mỗi lượt tuần ghi một dòng `weekly_report` vào nhật ký máy chủ 
 select analysis->'weekly_report' from super_content.content_research_videos
 where analysis ? 'weekly_report' order by (analysis->>'weekly_at') desc limit 1;
 ```
+
+## Lượt tuần thật chạy ở đâu
+
+Từ 13/12/2026, lượt tuần thật chạy trên GitHub Actions (workflow "Nghiên cứu tuần"), nói chuyện thẳng với Supabase. Lý do: trên máy chủ Render, mỗi lần gọi chỉ có khoảng một phút, máy chủ rất nhỏ, và nhật ký không đọc được từ phiên làm việc của Claude, nên mỗi lỗi phải đi qua anh. Trên GitHub Actions không có giới hạn một phút, và Claude tự bấm chạy, tự đọc nhật ký được.
+
+- Lịch: Chủ nhật 18:00 giờ Việt Nam. Chạy tay: tab Actions, workflow "Nghiên cứu tuần", nút "Run workflow".
+- Secret cần có trong kho: `SUPABASE_SERVICE_ROLE_KEY`, `YOUTUBE_API_KEY`, `OPENAI_API_KEY` (thêm `ANTHROPIC_API_KEY` khi chuyển sang Claude).
+- Cuối mỗi lượt, nhật ký in `weekly_report` và cảnh báo; thấy "AI chưa chạy trọn" là có việc cần xem.
+- Nút "Chạy lượt tuần ngay" trên trang vẫn chạy qua Render như cũ.
 
 ## Giới hạn của diễn tập
 

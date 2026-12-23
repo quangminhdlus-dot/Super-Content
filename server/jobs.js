@@ -38,8 +38,21 @@ const WEEKLY_DAYS = 30,
   // One database call accepts at most 2,000 rows (supabase/002, 003). The evaluation keeps
   // the rows that matter (picks, suggested channels, best scores) well under that.
   EVALUATE_COMMIT_MAX = 1500,
-  // AI time inside one server step (the step itself may take 85 seconds).
+  // AI time of the AI step, counted from the moment the AI work starts (the step itself
+  // may take 85 seconds). Real run 13/12/2026: counted from the start of a step that first
+  // read 18,168 rows, it was used up before the first call and no AI ran at all.
   AI_STEP_MS = 60000,
+  // Extra rounds of detailed AI reading when the first 15 do not fill the week.
+  AI_EXTRA_ROUNDS = 4,
+  // Analysis fields written by the AI step; cleared before the AI step writes them again.
+  AI_FIELDS = [
+    "evaluation_warnings",
+    "suggest_channel",
+    "topic",
+    "weekly_run",
+    "weekly_at",
+    "weekly_report",
+  ],
   // Videos anh saw on YouTube (Chrome extension, supabase/008): the last week of sightings,
   // read in steps of 300 (6 YouTube units each), at most 1,000 per run.
   HOME_DAYS = 7,
@@ -136,11 +149,12 @@ export async function startResearchJob(repo, personal, input = {}) {
   if (kind === "research" && settings.mode !== "channels")
     for (const keyword of settings.keywords)
       tasks.push({ type: "keyword", keyword });
-  if (weekly) {
-    for (const query of settings.discovery || [])
+  // Unknown channels are judged by views against their subscribers (read with the search,
+  // 1 unit per 50 channels). Reading 30 recent uploads of each unknown channel ("baselines")
+  // was dropped on 13/12/2026: it caused most of the weekly failures and most of the rows.
+  if (weekly && settings.discovery?.length)
+    for (const query of settings.discovery)
       tasks.push({ type: "discover", query });
-    tasks.push({ type: "baselines", done: [], done_home: [] });
-  }
   tasks.push({ type: "evaluate" });
   return personal.start({ ...settings, kind, query }, tasks);
 }
@@ -151,13 +165,14 @@ export async function stepResearchJob(
   config,
   {
     fetcher = fetch,
-    signal = AbortSignal.timeout(85000),
+    // Render answers a request within about 100 seconds; GitHub Actions passes more.
+    stepMs = 85000,
+    signal = AbortSignal.timeout(stepMs),
     now = Date.now(),
     aiBudgetMs = AI_STEP_MS,
   } = {},
 ) {
-  const stepStarted = Date.now(),
-    job = await personal.claim(id);
+  const job = await personal.claim(id);
   if (["completed", "cancelled"].includes(job.status)) return job;
   const task = job.tasks[job.cursor],
     youtube = new YouTube(config.youtubeKey, {
@@ -304,10 +319,20 @@ export async function stepResearchJob(
         );
         if (!ids.length) return personal.commit(job, { units: youtube.units });
       }
-      const videos = await youtube.details([...new Set(ids)]);
+      const videos = await youtube.details([...new Set(ids)]),
+        subscribers = new Map();
+      try {
+        for (const c of await youtube.channelsInfo([
+          ...new Set(videos.map((v) => v.channel_id)),
+        ]))
+          subscribers.set(c.id, c.subscribers);
+      } catch (error) {
+        if (!(error instanceof ResearchError)) throw error;
+      }
       return personal.commit(job, {
         items: videos.map((v) => ({
           ...v,
+          channel_subscribers: subscribers.get(v.channel_id) ?? null,
           sources: [`Khám phá: ${task.query}`],
           analysis: {},
           proposed: false,
@@ -325,12 +350,24 @@ export async function stepResearchJob(
       if (!part.length) return personal.commit(job, { units: youtube.units });
       const meta = new Map(part.map((r) => [r.youtube_id, r])),
         videos = await youtube.details(part.map((r) => r.youtube_id)),
-        next = task.offset + HOME_PER_STEP;
+        next = task.offset + HOME_PER_STEP,
+        // Unknown channels from anh's pages are judged like search channels: views against
+        // subscribers (1 unit per 50 channels), no reading of their uploads.
+        subscribers = new Map();
+      try {
+        for (const c of await youtube.channelsInfo([
+          ...new Set(videos.map((v) => v.channel_id)),
+        ]))
+          subscribers.set(c.id, c.subscribers);
+      } catch (error) {
+        if (!(error instanceof ResearchError)) throw error;
+      }
       return personal.commit(job, {
         items: videos.map((v) => {
           const r = meta.get(v.youtube_id);
           return {
             ...v,
+            channel_subscribers: subscribers.get(v.channel_id) ?? null,
             home: {
               seen_count: r.seen_count,
               seen_days: r.seen_days,
@@ -466,17 +503,26 @@ export async function stepResearchJob(
     }
     if (task.type !== "evaluate")
       throw new ResearchError("JOB_TASK", "Loại lô không hợp lệ.");
-    const [cache, history, memories, profile, channels, skippedIds] = await Promise.all([
-      personal.cache(
-        job.settings.kind === "weekly" ? now - FRESH_MS : null,
-        job.run_id,
-      ),
-      repo.history(),
-      personal.memories(),
-      personal.profile(job.criteria_version),
-      personal.channels(),
-      personal.skippedVideos ? personal.skippedVideos() : [],
-    ]);
+    // The evaluation runs in two steps: (1) read and score the whole pool by rules,
+    // (2) the AI step, which reads only the shortlist and has its own time.
+    if (task.phase === "ai")
+      return await aiStep(job, task, personal, youtube, config, {
+        fetcher,
+        signal,
+        aiBudgetMs,
+      });
+    const [cache, history, memories, profile, channels, skippedIds] =
+      await Promise.all([
+        personal.cache(
+          job.settings.kind === "weekly" ? now - FRESH_MS : null,
+          job.run_id,
+        ),
+        repo.history(),
+        personal.memories(),
+        personal.profile(job.criteria_version),
+        personal.channels(),
+        personal.skippedVideos ? personal.skippedVideos() : [],
+      ]);
     const skipped = new Set(skippedIds);
     const criteria = profile
         ? { ...profile, content: normalizeCriteria(profile.content) }
@@ -562,6 +608,28 @@ export async function stepResearchJob(
             "Số liệu đã cũ hơn 24 giờ; cập nhật kênh trước khi kết luận cơ hội tăng trưởng hiện tại.",
           ],
         };
+      // A channel found by search, without its own history here: views against its
+      // subscribers (the approved "kiểu B" test: at least 3 times the subscribers).
+      const subs = subscribers.get(v.channel_id);
+      if (
+        base.view_ratio == null &&
+        !followed.has(v.channel_id) &&
+        subs > 0 &&
+        now - Date.parse(v.collected_at) <= 86400000
+      ) {
+        const ratio = v.views / subs;
+        base = {
+          ...base,
+          view_ratio: ratio,
+          eligible: base.eligible || ratio >= 2,
+          peer_method: "subscribers",
+          confidence: base.confidence === "low" ? "limited" : base.confidence,
+          reasons: [
+            `Lượt xem bằng ${ratio.toFixed(2)}× số người đăng ký của kênh (${subs.toLocaleString("vi-VN")} người).`,
+            ...base.reasons.slice(1),
+          ],
+        };
+      }
       const fit = personalScore(v, base, criteria.content, memories),
         // YouTube recommending the same video on several days, or to several of anh's
         // accounts, is a signal of its own.
@@ -662,120 +730,16 @@ export async function stepResearchJob(
         ],
       });
     }
-    const ai = aiFrom(config, {
-        fetcher,
-        signal,
-        deadline: stepStarted + aiBudgetMs,
-      }),
-      comments = (id) => youtube.topComments(id),
+    const weekly = job.settings.kind === "weekly",
       warnings = [];
     if (cache.truncated)
       warnings.push(
         "Kho tạm có nhiều video mới hơn mức một lượt đọc được; lượt này ưu tiên video vừa đọc, một phần video của lượt khác trong ngày không được dùng để so sánh.",
       );
-    // The fast model sorts titles into circles first, so search noise never reaches the page.
     candidates.sort((a, b) => b.analysis.score - a.analysis.score);
-    warnings.push(
-      ...(await triageCircles(candidates.slice(0, TRIAGE_MAX), criteria, ai)),
-    );
-    candidates.sort((a, b) => b.analysis.score - a.analysis.score);
-    const share = criteria.content.core_share,
-      isShort = (v) => videoFormat(v.duration_seconds) === "short",
-      long = candidates.filter((v) => !isShort(v)),
-      shorts = candidates.filter(isShort),
-      weekly = job.settings.kind === "weekly",
-      shortLimit = weekly ? SHORTS_PICKS : 0,
-      // AI reads the videos that would be shown (rule picks first), so every pick gets title ideas.
-      aiMax = weekly ? 15 : 12,
-      longFirst = pickWeekly(
-        long,
-        Math.min(job.settings.result_limit, aiMax - shortLimit),
-        share,
-      ),
-      shortFirst = pickWeekly(shorts, shortLimit, share),
-      // Videos anh starred on YouTube are always read by the AI and shown (at most 5).
-      starred = weekly
-        ? candidates.filter((v) => v.analysis.starred).slice(0, STARRED_MAX)
-        : [],
-      mainPool = [
-        ...longFirst,
-        ...shortFirst,
-        ...long.filter((v) => !longFirst.includes(v)),
-      ]
-        .filter((v) => !starred.includes(v))
-        .slice(0, aiMax),
-      aiPool = [...starred, ...mainPool];
-    // Starred videos get their own small AI round first, so the week keeps its 15.
-    if (starred.length)
-      warnings.push(
-        ...(await evaluatePersonalAI(starred, criteria, memories, {
-          ...ai,
-          comments,
-        })),
-      );
-    warnings.push(
-      ...(await evaluatePersonalAI(mainPool, criteria, memories, {
-        ...ai,
-        comments,
-      })),
-    );
-    candidates.sort((a, b) => b.analysis.score - a.analysis.score);
-    const longPicks = pickWeekly(
-        aiPool.filter((v) => !isShort(v)),
-        job.settings.result_limit,
-        share,
-      ),
-      shortPicks = pickWeekly(aiPool.filter(isShort), shortLimit, share);
-    for (const v of starred)
-      if (v.analysis.circle !== "outside") {
-        const list = isShort(v) ? shortPicks : longPicks;
-        if (!list.includes(v)) list.push(v);
-      }
-    const picks = [...longPicks, ...shortPicks],
-      chosen = new Set(picks.map((v) => v.youtube_id));
-    // Unknown channels with a clear outlier in the audience's circle become "Kênh gợi ý theo dõi".
-    for (const v of candidates)
-      if (
-        ["discovery", "home"].includes(v.analysis.source_kind) &&
-        (v.analysis.view_ratio || 0) >= ADJACENT_MIN_RATIO &&
-        ["core", "adjacent"].includes(v.analysis.circle)
-      )
-        v.analysis = { ...v.analysis, suggest_channel: true };
-    if (weekly) {
-      // One AI call groups the week's long picks into topics; each Short stays its own card.
-      const { topics, warning } = await groupTopics(
-        longPicks,
-        criteria.content,
-        ai,
-      );
-      if (warning) warnings.push(warning);
-      for (const v of shortPicks)
-        topics.set(v.youtube_id, {
-          id: v.youtube_id,
-          title: v.title,
-          why: "",
-          pillar: null,
-          format: "short",
-        });
-      for (const v of picks)
-        v.analysis = {
-          ...v.analysis,
-          topic: topics.get(v.youtube_id),
-          weekly_run: job.run_id,
-          weekly_at: job.created_at,
-        };
-    }
-    if (ai.usage.length)
-      console.info(
-        JSON.stringify({
-          event: "ai_usage",
-          provider: ai.provider,
-          calls: ai.usage.length,
-          input_tokens: ai.usage.reduce((n, u) => n + u.input, 0),
-          output_tokens: ai.usage.reduce((n, u) => n + u.output, 0),
-          usd: usageCost(ai.usage),
-        }),
-      );
+    // What this run saw, in numbers. The AI step adds its part, then the report is
+    // logged on the server and kept on the picks, so a thin result can be explained.
+    let report = null;
     if (weekly) {
       const searched = new Set(
           pool.flatMap((v) => v.sources.filter((s) => discoverySources.has(s))),
@@ -785,9 +749,7 @@ export async function stepResearchJob(
         warnings.push(
           `Tìm kiếm YouTube chỉ có kết quả cho ${searched}/${planned} cụm từ của tuần (thường do hết lượt tìm kiếm trong ngày); phần khám phá kênh mới tuần này mỏng hơn bình thường.`,
         );
-      // What this run saw, in numbers: logged on the server and kept on the picks, so a
-      // thin result can be explained from the database without guessing.
-      const report = {
+      report = {
         pool: pool.length,
         pool_truncated: Boolean(cache.truncated),
         candidates: candidates.length + excluded.length,
@@ -802,45 +764,46 @@ export async function stepResearchJob(
         home_candidates: candidates.filter(
           (v) => v.analysis.source_kind === "home",
         ).length,
-        starred: starred.length,
+        starred: candidates.filter((v) => v.analysis.starred).length,
         measured: candidates.filter((v) => v.analysis.view_ratio != null)
           .length,
         searches_with_results: searched,
         searches_planned: planned,
-        triaged: candidates.filter(
-          (v) => v.analysis.circle_source === "ai-triage",
-        ).length,
-        ai_provider: ai.provider,
-        ai_calls: ai.usage.length,
-        picks_long: longPicks.length,
-        picks_short: shortPicks.length,
-        api_units: job.api_units + youtube.units,
-        warnings: warnings.length,
       };
-      console.info(JSON.stringify({ event: "weekly_report", ...report }));
-      for (const v of picks)
-        v.analysis = { ...v.analysis, weekly_report: report };
     }
-    // Preserve original collection time and avoid creating a fabricated fresh statistics snapshot on a cache-only search.
-    // Shown rows go first; the batch stays under the database limit however large the week is.
-    const rank = (v) =>
-        chosen.has(v.youtube_id) ? 2 : v.analysis.suggest_channel ? 1 : 0,
-      evaluationItems = [
-        ...candidates
-          .slice()
-          .sort(
-            (a, b) => rank(b) - rank(a) || b.analysis.score - a.analysis.score,
-          )
-          .map((v) => ({
-            ...v,
-            analysis: { ...v.analysis, evaluation_warnings: warnings },
-            proposed: chosen.has(v.youtube_id),
-            cache_evaluation: true,
-          })),
-        ...excludedItems,
-      ].slice(0, EVALUATE_COMMIT_MAX);
+    // Rule scores for every candidate (best first, under the database limit); the AI step
+    // then reads only the shortlist: the titles that can reach the page.
     return personal.commit(job, {
-      items: evaluationItems,
+      items: [
+        // Starred videos first, so the database limit never cuts them off.
+        ...[
+          ...candidates.filter((v) => v.analysis.starred),
+          ...candidates.filter((v) => !v.analysis.starred),
+        ].map((v) => ({
+          ...v,
+          analysis: { ...v.analysis, evaluation_warnings: warnings },
+          proposed: false,
+          cache_evaluation: true,
+        })),
+        ...excludedItems,
+      ].slice(0, EVALUATE_COMMIT_MAX),
+      task: {
+        ...task,
+        phase: "ai",
+        // Starred videos are always read, even when their rule score is low.
+        ids: [
+          ...new Set([
+            ...candidates
+              .filter((v) => v.analysis.starred)
+              .slice(0, STARRED_MAX)
+              .map((v) => v.youtube_id),
+            ...candidates.slice(0, TRIAGE_MAX).map((v) => v.youtube_id),
+          ]),
+        ],
+        warnings,
+        report,
+      },
+      done: false,
       units: youtube.units,
     });
   } catch (error) {
@@ -867,4 +830,244 @@ export async function stepResearchJob(
     );
     throw safe;
   }
+}
+
+// Step 2 of the evaluation: AI sorts the shortlist into circles, reads the videos that
+// would be shown, picks the week and groups topics. It reads only the shortlist (at most
+// TRIAGE_MAX rows), and its AI time starts here, not at the start of the scoring step.
+async function aiStep(
+  job,
+  task,
+  personal,
+  youtube,
+  config,
+  { fetcher, signal, aiBudgetMs },
+) {
+  const [rows, memories, profile] = await Promise.all([
+    personal.videosByIds(task.ids || []),
+    personal.memories(),
+    personal.profile(job.criteria_version),
+  ]);
+  const criteria = profile
+      ? { ...profile, content: normalizeCriteria(profile.content) }
+      : { id: null, content: defaultCriteria() },
+    candidates = rows
+      .map((r) => {
+        const analysis = { ...(r.analysis || {}) };
+        for (const key of AI_FIELDS) delete analysis[key];
+        return {
+          ...r.data,
+          sources: r.sources,
+          collected_at: r.collected_at,
+          analysis,
+        };
+      })
+      .filter((v) => typeof v.analysis.score === "number")
+      .sort((a, b) => b.analysis.score - a.analysis.score),
+    ai = aiFrom(config, {
+      fetcher,
+      signal,
+      deadline: Date.now() + aiBudgetMs,
+    }),
+    comments = (id) => youtube.topComments(id),
+    warnings = [...(task.warnings || [])];
+  // The fast model sorts titles into circles first, so search noise never reaches the page.
+  warnings.push(...(await triageCircles(candidates, criteria, ai)));
+  candidates.sort((a, b) => b.analysis.score - a.analysis.score);
+  const share = criteria.content.core_share,
+    isShort = (v) => videoFormat(v.duration_seconds) === "short",
+    long = candidates.filter((v) => !isShort(v)),
+    shorts = candidates.filter(isShort),
+    weekly = job.settings.kind === "weekly",
+    shortLimit = weekly ? SHORTS_PICKS : 0,
+    // AI reads the videos that would be shown (rule picks first), so every pick gets title ideas.
+    aiMax = weekly ? 15 : 12,
+    // Followed channels stay the core of the week: at least half of the long picks when
+    // they have enough. Unknown channels are judged by views against subscribers, which
+    // runs far higher than a channel's own median (real run 14/12/2026: 10 of 12 picks from
+    // search, none from followed channels).
+    followedMin = Math.ceil(job.settings.result_limit / 2),
+    isFollowed = (v) => v.analysis.source_kind === "followed",
+    pickLong = (list, limit) => {
+      const own = pickWeekly(
+          list.filter(isFollowed),
+          Math.min(limit, followedMin),
+          share,
+        ),
+        rest = pickWeekly(
+          list.filter((v) => !own.includes(v)),
+          limit - own.length,
+          share,
+        );
+      return [...own, ...rest].sort(
+        (a, b) => b.analysis.score - a.analysis.score,
+      );
+    },
+    longFirst = pickLong(
+      long,
+      Math.min(job.settings.result_limit, aiMax - shortLimit),
+    ),
+    shortFirst = pickWeekly(shorts, shortLimit, share),
+    // Videos anh starred on YouTube are always read by the AI and shown (at most 5).
+    starred = weekly
+      ? candidates.filter((v) => v.analysis.starred).slice(0, STARRED_MAX)
+      : [],
+    aiPool = [
+      ...longFirst,
+      ...shortFirst,
+      ...long.filter((v) => !longFirst.includes(v)),
+    ]
+      .filter((v) => !starred.includes(v))
+      .slice(0, aiMax);
+  // Starred videos get their own small AI round first, so the week keeps its 15.
+  if (starred.length)
+    warnings.push(
+      ...(await evaluatePersonalAI(starred, criteria, memories, {
+        ...ai,
+        comments,
+      })),
+    );
+  warnings.push(
+    ...(await evaluatePersonalAI(aiPool, criteria, memories, {
+      ...ai,
+      comments,
+    })),
+  );
+  // The detailed reading is stricter than the quick sort: when it puts videos outside, read
+  // the next ones until the week is full (real run 13/12/2026: 8 of 15 out, 5 long picks).
+  const read = new Set([...aiPool, ...starred]),
+    fill = () => [
+      pickLong(
+        [...read].filter((v) => !isShort(v) && !starred.includes(v)),
+        job.settings.result_limit,
+      ),
+      pickWeekly(
+        [...read].filter((v) => isShort(v) && !starred.includes(v)),
+        shortLimit,
+        share,
+      ),
+    ];
+  let [longPicks, shortPicks] = fill();
+  for (
+    let round = 0;
+    round < AI_EXTRA_ROUNDS &&
+    (longPicks.length < job.settings.result_limit ||
+      longPicks.filter(isFollowed).length < followedMin ||
+      shortPicks.length < shortLimit);
+    round++
+  ) {
+    candidates.sort((a, b) => b.analysis.score - a.analysis.score);
+    const wantShort = shortPicks.length < shortLimit,
+      longGap = job.settings.result_limit - longPicks.length,
+      followedGap = followedMin - longPicks.filter(isFollowed).length,
+      unreadLong = candidates.filter((v) => !read.has(v) && !isShort(v)),
+      // Read twice the gap: about half of the next titles fail the detailed reading too.
+      ownNext = pickWeekly(
+        unreadLong.filter(isFollowed),
+        2 * Math.max(0, followedGap),
+        share,
+      ),
+      next = [
+        ...ownNext,
+        ...pickWeekly(
+          unreadLong.filter((v) => !ownNext.includes(v)),
+          2 * Math.max(0, longGap - Math.max(0, followedGap)),
+          share,
+        ),
+        ...pickWeekly(
+          candidates.filter((v) => !read.has(v) && isShort(v)),
+          wantShort ? 2 * (shortLimit - shortPicks.length) : 0,
+          share,
+        ),
+      ];
+    // One round never asks more than the first reading did at a time.
+    next.splice(aiMax);
+    if (!next.length) break;
+    for (const v of next) read.add(v);
+    warnings.push(
+      ...(await evaluatePersonalAI(next, criteria, memories, {
+        ...ai,
+        comments,
+      })),
+    );
+    [longPicks, shortPicks] = fill();
+  }
+  candidates.sort((a, b) => b.analysis.score - a.analysis.score);
+  for (const v of starred)
+    if (v.analysis.circle !== "outside")
+      (isShort(v) ? shortPicks : longPicks).push(v);
+  const picks = [...longPicks, ...shortPicks],
+    chosen = new Set(picks.map((v) => v.youtube_id));
+  // Unknown channels with a clear outlier in the audience's circle become "Kênh gợi ý theo dõi".
+  for (const v of candidates)
+    if (
+      ["discovery", "home"].includes(v.analysis.source_kind) &&
+      (v.analysis.view_ratio || 0) >= ADJACENT_MIN_RATIO &&
+      ["core", "adjacent"].includes(v.analysis.circle)
+    )
+      v.analysis = { ...v.analysis, suggest_channel: true };
+  if (weekly) {
+    // One AI call groups the week's long picks into topics; each Short stays its own card.
+    const { topics, warning } = await groupTopics(
+      longPicks,
+      criteria.content,
+      ai,
+    );
+    if (warning) warnings.push(warning);
+    for (const v of shortPicks)
+      topics.set(v.youtube_id, {
+        id: v.youtube_id,
+        title: v.title,
+        why: "",
+        pillar: null,
+        format: "short",
+      });
+    for (const v of picks)
+      v.analysis = {
+        ...v.analysis,
+        topic: topics.get(v.youtube_id),
+        weekly_run: job.run_id,
+        weekly_at: job.created_at,
+      };
+  }
+  if (ai.usage.length)
+    console.info(
+      JSON.stringify({
+        event: "ai_usage",
+        provider: ai.provider,
+        calls: ai.usage.length,
+        input_tokens: ai.usage.reduce((n, u) => n + u.input, 0),
+        output_tokens: ai.usage.reduce((n, u) => n + u.output, 0),
+        usd: usageCost(ai.usage),
+      }),
+    );
+  if (weekly && task.report) {
+    const report = {
+      ...task.report,
+      shortlist: candidates.length,
+      ai_read: read.size,
+      triaged: candidates.filter(
+        (v) => v.analysis.circle_source === "ai-triage",
+      ).length,
+      ai_provider: ai.provider,
+      ai_calls: ai.usage.length,
+      picks_long: longPicks.length,
+      picks_short: shortPicks.length,
+      api_units: job.api_units + youtube.units,
+      warnings: warnings.length,
+    };
+    console.info(JSON.stringify({ event: "weekly_report", ...report }));
+    for (const v of picks)
+      v.analysis = { ...v.analysis, weekly_report: report };
+  }
+  // Preserve original collection time and avoid creating a fabricated fresh statistics snapshot.
+  return personal.commit(job, {
+    items: candidates.map((v) => ({
+      ...v,
+      analysis: { ...v.analysis, evaluation_warnings: warnings },
+      proposed: chosen.has(v.youtube_id),
+      cache_evaluation: true,
+    })),
+    units: youtube.units,
+  });
 }

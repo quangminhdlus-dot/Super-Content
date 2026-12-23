@@ -15,6 +15,7 @@ import {
 } from "./helpers/weekly-rehearsal.js";
 import { circleOfTitle } from "./helpers/youtube-world.js";
 import { CACHE_MAX } from "../server/personal-repository.js";
+import { weeklyRunner } from "../server/weekly-runner.js";
 
 const quiet = (t) => {
   t.mock.method(console, "info", () => {});
@@ -68,8 +69,9 @@ function assertHealthy(r, { followed, ai = true, shorts = true } = {}) {
   // PR 34: followed channels are on the page; the search tier still feeds the run
   // (its videos are weighed and new channels are suggested).
   assert.ok(
-    r.picks.some((p) => p.source === "followed"),
-    `${where}: đề xuất thiếu kênh theo dõi`,
+    r.picks.filter((p) => p.source === "followed" && p.seconds > 180).length >=
+      6,
+    `${where}: kênh theo dõi phải chiếm ít nhất nửa 12 video dài`,
   );
   assert.ok(r.runReport.discovery_candidates > 0);
   assert.ok(r.suggested.length > 0, `${where}: không có kênh gợi ý`);
@@ -87,7 +89,9 @@ function assertHealthy(r, { followed, ai = true, shorts = true } = {}) {
       `${where}: thiếu chủ đề`,
     );
     // AI stays affordable and inside one server step: few calls, few at a time.
-    assert.ok(r.ai.calls <= 30, `${where}: ${r.ai.calls} lần gọi AI`);
+    // About 6 circle sorts, one detailed reading per video (15 first, then up to 4 extra
+    // rounds when about half are put outside) and one topic grouping: at most about 50.
+    assert.ok(r.ai.calls <= 50, `${where}: ${r.ai.calls} lần gọi AI`);
     assert.ok(r.ai.maxRunning <= 15);
     assert.ok(r.ai.maxTitles <= 100);
     assert.deepEqual(r.warnings, [], `${where}: không được có cảnh báo`);
@@ -147,10 +151,16 @@ test("diễn tập: kho tạm đầy video của lượt khác trong ngày khôn
   publish("Diễn tập: kho tạm quá đầy", report);
   assert.equal(report.failure, null);
   assert.equal(report.followedMissing, 0);
-  assert.equal(report.picks.filter((p) => p.seconds > 180 && !p.starred).length, 12);
-  // Nothing is dropped in silence: the run says so on the page and in its report.
-  assert.equal(report.runReport.pool_truncated, true);
-  assert.match(report.warnings.join(" "), /Kho tạm có nhiều video mới hơn/);
+  assert.equal(
+    report.picks.filter((p) => p.seconds > 180 && !p.starred).length,
+    12,
+  );
+  // The other run's rows are read only up to a small, fixed number.
+  assert.equal(report.runReport.pool_truncated, false);
+  assert.ok(
+    report.byType.evaluate.rows < 20000,
+    `một bước chấm đọc ${report.byType.evaluate.rows} dòng`,
+  );
 });
 
 test("diễn tập: video anh bấm Không đáng làm trong tiện ích không lên trang tuần sau", async (t) => {
@@ -195,4 +205,68 @@ test("diễn tập: AI chậm hoặc không có khóa AI thì lượt tuần v�
   assert.equal(none.ai.calls, 0);
   assert.ok(none.picks.length > 0);
   assert.match(none.warnings.join(" "), /AI chưa cấu hình/);
+});
+
+test("diễn tập: máy chủ đọc kho chậm như Render thật thì AI vẫn có đủ thời gian của nó", async (t) => {
+  quiet(t);
+  // Real run 13/12/2026 on 04b1ce8: reading the cache took most of the step, so the AI
+  // time (counted from the start of the step) was gone before the first call: 0 AI calls,
+  // noise on the page. Here every request and row costs time, and the AI time is short.
+  const stage = await createStage({ followed: 12, unknown: 300 });
+  // Rows of an earlier run of the same day, still fresh.
+  await stage.db.exec(`
+    insert into super_content.content_research_runs(id,user_id,status,started_at,completed_at)
+      values('00000000-0000-0000-0000-00000000bbbb','${stage.userId}','succeeded',now()-interval '3 hours',now()-interval '2 hours');
+    insert into super_content.content_research_videos(user_id,youtube_id,data,sources,collected_at,last_run_id)
+      select '${stage.userId}','Y'||lpad(g::text,10,'0'),
+        jsonb_build_object('youtube_id','Y'||lpad(g::text,10,'0'),'title','Video cũ '||g,'description','','channel_id','UCY'||(g%300),'channel','Kênh cũ','published_at',now()-interval '40 days','duration_seconds',600,'views',1000,'likes',10,'comments',1,'language','en'),
+        '["Đối chiếu: Kênh cũ"]'::jsonb, now()-interval '2 hours','00000000-0000-0000-0000-00000000bbbb'
+      from generate_series(1,6000) g;`);
+  const report = await runWeekly(stage, {
+    provider: "openai",
+    // Reading the pool takes about 5 seconds; the AI has 4 seconds of its own.
+    latency: { requestMs: 20, rowMs: 0.5 },
+    stepOptions: { aiBudgetMs: 4000 },
+  });
+  publish("Diễn tập: đọc kho chậm như máy chủ thật", report);
+  assert.equal(report.failure, null);
+  assert.ok(report.ai.calls > 0, "AI phải được gọi");
+  assert.deepEqual(
+    report.warnings.filter((w) => /^AI_/.test(w)),
+    [],
+    "AI không được hết giờ vì phần đọc kho",
+  );
+  for (const p of [...report.picks, ...report.suggested])
+    assert.notEqual(
+      circleOfTitle(p.title),
+      "outside",
+      `rác lọt lên trang: ${p.title}`,
+    );
+  // One step never reads the whole day's cache: the other run's rows are mostly left alone.
+  assert.ok(
+    report.byType.evaluate.rows < 10000,
+    `một bước chấm đọc ${report.byType.evaluate.rows} dòng`,
+  );
+});
+
+test("diễn tập: đường chạy của GitHub Actions (weeklyRunner) đi trọn lượt tuần trong một lần gọi", async (t) => {
+  quiet(t);
+  const stage = await createStage({ followed: 12, unknown: 300 }),
+    run = weeklyRunner(
+      stage.admin,
+      { youtubeKey: "rehearsal", openaiKey: "rehearsal" },
+      { stepOptions: { fetcher: stage.world.fetcher } },
+    );
+  const first = await run({ force: true, deadline: Date.now() + 120000 });
+  assert.equal(first.done, true);
+  assert.equal(first.results[0].state, "done");
+  // The same week again without "force" is skipped, so a repeated schedule costs nothing.
+  const again = await run({ deadline: Date.now() + 120000 });
+  assert.equal(again.results[0].skipped, true);
+  const picks = (
+    await stage.db.query(
+      "select count(*)::int n from super_content.content_research_videos where analysis->>'weekly_run' is not null",
+    )
+  ).rows[0].n;
+  assert.ok(picks >= 12);
 });

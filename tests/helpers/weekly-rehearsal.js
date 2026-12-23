@@ -101,6 +101,7 @@ export async function runWeekly(
     aiDelay = 0,
     stepOptions = {},
     maxSteps = 600,
+    latency = { requestMs: 0, rowMs: 0 },
   } = {},
 ) {
   const { db, world, admin, userId } = stage,
@@ -120,6 +121,7 @@ export async function runWeekly(
   });
   admin.stats.requests = 0;
   admin.stats.rows = 0;
+  Object.assign(admin.latency, latency);
   const started = performance.now(),
     steps = [];
   let job = await startResearchJob(repo, personal, { kind: "weekly" }),
@@ -131,7 +133,9 @@ export async function runWeekly(
       break;
     }
     const type = job.tasks[job.cursor].type,
-      at = performance.now();
+      at = performance.now(),
+      rowsBefore = admin.stats.rows,
+      requestsBefore = admin.stats.requests;
     try {
       job = await stepResearchJob(repo, personal, job.id, config, {
         fetcher: world.fetcher,
@@ -148,7 +152,12 @@ export async function runWeekly(
       if (row?.error_message) failure += ` | ${row.error_message}`;
       break;
     }
-    steps.push({ type, ms: performance.now() - at });
+    steps.push({
+      type,
+      ms: performance.now() - at,
+      rows: admin.stats.rows - rowsBefore,
+      requests: admin.stats.requests - requestsBefore,
+    });
   }
   const one = async (sql, params = []) => (await db.query(sql, params)).rows[0],
     many = async (sql, params = []) => (await db.query(sql, params)).rows,
@@ -188,10 +197,19 @@ export async function runWeekly(
     expected = world.followedInWindow(29),
     byType = {};
   for (const s of steps) {
-    const t = (byType[s.type] ||= { steps: 0, ms: 0, slowest: 0 });
+    const t = (byType[s.type] ||= {
+      steps: 0,
+      ms: 0,
+      slowest: 0,
+      rows: 0,
+      requests: 0,
+    });
     t.steps++;
     t.ms += s.ms;
     t.slowest = Math.max(t.slowest, s.ms);
+    // The most a single step of this kind read from the database.
+    t.rows = Math.max(t.rows, s.rows);
+    t.requests = Math.max(t.requests, s.requests);
   }
   return {
     provider,
@@ -238,6 +256,9 @@ export function formatReport(title, r) {
       `| Số bước | ${r.steps} lần gọi cho ${r.job.total} bước, ${r.seconds.toFixed(1)} giây |`,
       `| Bước chậm nhất | ${Object.entries(r.byType)
         .map(([k, v]) => `${k} ${(v.slowest / 1000).toFixed(1)} giây`)
+        .join(", ")} |`,
+      `| Một bước đọc nhiều nhất | ${Object.entries(r.byType)
+        .map(([k, v]) => `${k} ${fmt(v.rows)} dòng`)
         .join(", ")} |`,
       `| Đơn vị YouTube API | ${fmt(r.apiUnits)} (trần 2.500) |`,
       `| Lần tìm kiếm YouTube | ${fmt(r.youtubeCalls.search || 0)} (YouTube cho khoảng 100 lần mỗi ngày) |`,

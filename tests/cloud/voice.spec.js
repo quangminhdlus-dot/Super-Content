@@ -88,7 +88,9 @@ async function setup(page, { mp4 = false } = {}) {
         onQuickPolished: async (_id, _original, polished) => {
           window.quickPolishedText = polished;
         },
-        onQuickClosed: (id) => { window.quickClosedId = id; },
+        onQuickClosed: (id) => {
+          window.quickClosedId = id;
+        },
         request: async (operation, body, signal) => {
           window.requests.push({
             operation,
@@ -99,7 +101,9 @@ async function setup(page, { mp4 = false } = {}) {
           if (operation === "transcribe") {
             if (window.failTranscribe) throw new Error("Mất mạng thử nghiệm");
             if (window.deferTranscribe) {
-              await new Promise((resolve) => { window.resumeTranscribe = resolve; });
+              await new Promise((resolve) => {
+                window.resumeTranscribe = resolve;
+              });
             }
             return "ừ nội dung gốc";
           }
@@ -131,25 +135,35 @@ async function open(page) {
     page.getByRole("button", { name: "Ghi lại", exact: true }),
   ).toBeHidden();
   await page.getByRole("button", { name: "Tạm dừng" }).click();
-  await expect(page.locator("#voice-dialog")).toHaveAttribute("data-voice-phase", "paused");
+  await expect(page.locator("#voice-dialog")).toHaveAttribute(
+    "data-voice-phase",
+    "paused",
+  );
   await expect(page.getByRole("button", { name: "Tiếp tục" })).toBeVisible();
   expect(await page.evaluate(() => window.requests.length)).toBe(requestCount);
   await page.getByRole("button", { name: "Tiếp tục" }).click();
-  await expect(page.locator("#voice-dialog")).toHaveAttribute("data-voice-phase", "recording");
+  await expect(page.locator("#voice-dialog")).toHaveAttribute(
+    "data-voice-phase",
+    "recording",
+  );
 }
 async function record(page, { expectSuccess = true } = {}) {
   await open(page);
-  await page
-    .getByRole("button", { name: "Gửi bản ghi", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Gửi bản ghi", exact: true }).click();
   if (expectSuccess) {
-    await expect(page.locator("#target")).toHaveValue("Đầu Nội dung rõ ràng. Cuối");
+    await expect(page.locator("#target")).toHaveValue(
+      "Đầu Nội dung rõ ràng. Cuối",
+    );
   }
 }
 
-test("Send shows ONLY compact animated saving icon and cannot be dismissed while processing", async ({ page }) => {
+test("Send shows ONLY compact animated saving icon and cannot be dismissed while processing", async ({
+  page,
+}) => {
   await setup(page);
-  await page.evaluate(() => { window.deferTranscribe = true; });
+  await page.evaluate(() => {
+    window.deferTranscribe = true;
+  });
   await open(page);
   await page.getByRole("button", { name: "Gửi bản ghi", exact: true }).click();
   const panel = page.locator("#voice-dialog");
@@ -164,14 +178,22 @@ test("Send shows ONLY compact animated saving icon and cannot be dismissed while
   expect(box.width).toBeLessThan(140);
   await page.keyboard.press("Escape");
   await expect(panel).toBeVisible();
-  await page.evaluate(() => { window.resumeTranscribe(); });
+  await page.evaluate(() => {
+    window.resumeTranscribe();
+  });
   await expect(panel).toHaveCount(0);
 });
 
-test("Quick idea Send uses the same compact processing UI until saved", async ({ page }) => {
+test("Quick idea Send uses the same compact processing UI until saved", async ({
+  page,
+}) => {
   await setup(page);
-  await page.evaluate(() => { window.deferTranscribe = true; });
-  await page.evaluate(() => window.voiceApi.open(document.querySelector("#target"), { quick: true }));
+  await page.evaluate(() => {
+    window.deferTranscribe = true;
+  });
+  await page.evaluate(() =>
+    window.voiceApi.open(document.querySelector("#target"), { quick: true }),
+  );
   await expect(page.getByRole("button", { name: "Gửi bản ghi" })).toBeVisible();
   await page.getByRole("button", { name: "Gửi bản ghi" }).click();
   const panel = page.locator("#voice-dialog");
@@ -181,23 +203,35 @@ test("Quick idea Send uses the same compact processing UI until saved", async ({
   await expect(panel.locator('[data-voice="cancel"]')).toBeHidden();
   await page.evaluate(() => window.resumeTranscribe());
   await expect(panel).toHaveCount(0);
-  expect(await page.evaluate(() => window.quickSavedText)).toBe("ừ nội dung gốc");
+  expect(await page.evaluate(() => window.quickSavedText)).toBe(
+    "ừ nội dung gốc",
+  );
   expect(await page.evaluate(() => window.quickClosedId)).toBe("saved-idea-1");
 });
 
-test("voice recorder attaches to content, never to a title field", async ({ page }) => {
+test("voice recorder attaches to content, never to a title field", async ({
+  page,
+}) => {
   await setup(page);
-  await expect(page.getByRole("button", { name: "Ghi âm cho Nội dung" })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: /Ghi âm cho Tiêu đề/ })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Ghi âm cho Nội dung" }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole("button", { name: /Ghi âm cho Tiêu đề/ }),
+  ).toHaveCount(0);
   await expect(page.locator("#video-title + .voice-mic")).toHaveCount(0);
 });
 
 for (const mp4 of [false, true])
-  test(`Send immediately inserts polished content ${mp4 ? "Safari MP4" : "Chrome WebM"}`, async ({ page }) => {
+  test(`Send immediately inserts polished content ${mp4 ? "Safari MP4" : "Chrome WebM"}`, async ({
+    page,
+  }) => {
     await setup(page, { mp4 });
     await record(page);
     await expect(page.locator("#voice-dialog")).toHaveCount(0);
-    await expect(page.locator("#target")).toHaveValue("Đầu Nội dung rõ ràng. Cuối");
+    await expect(page.locator("#target")).toHaveValue(
+      "Đầu Nội dung rõ ràng. Cuối",
+    );
     expect(await page.evaluate(() => window.changes)).toBe(1);
     expect(await page.evaluate(() => window.requests[0].type)).toBe(
       mp4 ? "audio/mp4" : "audio/webm;codecs=opus",
@@ -205,21 +239,36 @@ for (const mp4 of [false, true])
     expect(await page.evaluate(() => window.stopped)).toBeGreaterThan(0);
   });
 
-test("retry uses the original transcript without retranscribing after polish failure", async ({ page }) => {
+test("retry uses the original transcript without retranscribing after polish failure", async ({
+  page,
+}) => {
   await setup(page);
-  await page.evaluate(() => { window.failPolish = true; });
+  await page.evaluate(() => {
+    window.failPolish = true;
+  });
   await record(page, { expectSuccess: false });
-  await expect(page.locator("#voice-status")).toContainText("Lỗi biên tập thử nghiệm");
+  await expect(page.locator("#voice-status")).toContainText(
+    "Lỗi biên tập thử nghiệm",
+  );
   await expect(page.locator("#voice-original")).toHaveValue("ừ nội dung gốc");
-  await page.evaluate(() => { window.failPolish = false; });
+  await page.evaluate(() => {
+    window.failPolish = false;
+  });
   await page.getByRole("button", { name: "Thử lại", exact: true }).click();
   await expect(page.locator("#voice-dialog")).toHaveCount(0);
-  await expect(page.locator("#target")).toHaveValue("Đầu Nội dung rõ ràng. Cuối");
-  expect(await page.evaluate(() =>
-    window.requests.filter(r => r.operation === "transcribe").length)).toBe(1);
+  await expect(page.locator("#target")).toHaveValue(
+    "Đầu Nội dung rõ ràng. Cuối",
+  );
+  expect(
+    await page.evaluate(
+      () => window.requests.filter((r) => r.operation === "transcribe").length,
+    ),
+  ).toBe(1);
 });
 
-test("replacing editor DOM during recording never asks to discard unsent audio", async ({ page }) => {
+test("replacing editor DOM during recording never asks to discard unsent audio", async ({
+  page,
+}) => {
   await setup(page);
   await open(page);
   await page.evaluate(() => {
@@ -230,16 +279,23 @@ test("replacing editor DOM during recording never asks to discard unsent audio",
     };
     document.querySelector("#target").remove();
   });
-  await expect(page.locator("#voice-dialog")).toHaveAttribute("data-voice-phase", "recording");
+  await expect(page.locator("#voice-dialog")).toHaveAttribute(
+    "data-voice-phase",
+    "recording",
+  );
   expect(await page.evaluate(() => window.unexpectedDiscardPrompts)).toBe(0);
   await page.getByRole("button", { name: "Gửi bản ghi" }).click();
   await expect(page.locator("#voice-original")).toHaveValue("ừ nội dung gốc");
-  await expect(page.locator("#voice-status")).toContainText("Ô nội dung đã thay đổi", { timeout: 1_500 }).catch(() => {});
+  await expect(page.locator("#voice-status"))
+    .toContainText("Ô nội dung đã thay đổi", { timeout: 1_500 })
+    .catch(() => {});
   // The transcript stays available in the dialog for copying even though the editor changed.
   await expect(page.locator("#voice-original")).toHaveValue("ừ nội dung gốc");
   await page.getByRole("button", { name: "Đóng ghi âm" }).click();
 });
-test("delete X discards recording without sending or inserting it", async ({ page }) => {
+test("delete X discards recording without sending or inserting it", async ({
+  page,
+}) => {
   await setup(page);
   await open(page);
   await page.getByRole("button", { name: "Xóa bản ghi" }).click();
@@ -279,13 +335,20 @@ test("denied microphone, pending permission cancellation, automatic stop and con
   await page.clock.install();
   await open(page);
   await page.clock.fastForward(600001);
-  await expect(page.locator("#voice-dialog")).toHaveAttribute("data-voice-phase", "ready");
+  await expect(page.locator("#voice-dialog")).toHaveAttribute(
+    "data-voice-phase",
+    "ready",
+  );
   await expect(page.getByRole("button", { name: "Gửi bản ghi" })).toBeVisible();
   await page.locator("#target").evaluate((el) => {
     el.value = "Bản mới từ đồng bộ";
   });
   await page.getByRole("button", { name: "Gửi bản ghi" }).click();
-  await expect(page.locator("#voice-status")).toContainText("Nội dung đã thay đổi");
+  await expect(page.locator("#voice-status")).toContainText(
+    "Nội dung đã thay đổi",
+  );
   await expect(page.locator("#target")).toHaveValue("Bản mới từ đồng bộ");
-  await expect(page.locator("#voice-polished")).toHaveValue("Nội dung rõ ràng.");
+  await expect(page.locator("#voice-polished")).toHaveValue(
+    "Nội dung rõ ràng.",
+  );
 });
