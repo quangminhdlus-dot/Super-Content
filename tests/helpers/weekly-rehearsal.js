@@ -121,6 +121,7 @@ export async function runWeekly(
   });
   admin.stats.requests = 0;
   admin.stats.rows = 0;
+  admin.stats.maxBody = 0;
   Object.assign(admin.latency, latency);
   const started = performance.now(),
     steps = [];
@@ -145,11 +146,14 @@ export async function runWeekly(
       failure = `Bước ${job.cursor + 1}/${total} (${type}) dừng: ${error.code || error.message}`;
       const row = (
         await db.query(
-          "select error_message from super_content.content_research_jobs where id=$1",
+          "select error_message,lease_token from super_content.content_research_jobs where id=$1",
           [job.id],
         )
       ).rows[0];
       if (row?.error_message) failure += ` | ${row.error_message}`;
+      // Real run 23/12/2026: the failed step kept its lease, so the next two tries met JOB_BUSY.
+      if (row?.lease_token)
+        failure += " | tiến trình vẫn bị khóa, lần chạy tiếp sẽ gặp JOB_BUSY";
       break;
     }
     steps.push({
@@ -222,7 +226,11 @@ export async function runWeekly(
     apiUnits: job.api_units,
     youtubeCalls: { ...world.calls },
     ai: { ...world.ai, byName: { ...world.ai.byName } },
-    database: { ...counts, requests: admin.stats.requests },
+    database: {
+      ...counts,
+      requests: admin.stats.requests,
+      maxBody: admin.stats.maxBody,
+    },
     baselineChannels,
     baselineSearch,
     baselineHome,
@@ -265,6 +273,7 @@ export function formatReport(title, r) {
       `| Kênh lạ được đo mức thường | ${r.baselineSearch ?? 0} từ tìm kiếm (trần 30), ${r.baselineHome ?? 0} từ trang chủ (trần 30) |`,
       `| Video từ tiện ích (trang chủ YouTube) | ${fmt(r.runReport?.home_seen ?? 0)} đọc được số liệu, ${fmt(r.runReport?.home_candidates ?? 0)} vào vòng chấm, ${r.runReport?.starred ?? 0} anh bấm sao |`,
       `| Dòng trong kho tạm | ${fmt(r.database.rows)} |`,
+      `| Gói gửi lên Supabase lớn nhất | ${fmt(r.database.maxBody / 1000)} KB (diễn tập từ chối gói trên 1.000 KB; Supabase thật từ chối gói 4.500 KB ngày 23/12) |`,
       `| Video được chấm | ${fmt(r.evaluated)} |`,
       `| Video kênh theo dõi trong 30 ngày | ${fmt(r.followedExpected)}, bỏ sót ${fmt(r.followedMissing)} |`,
       `| Lần gọi AI | ${r.ai.calls} (${
