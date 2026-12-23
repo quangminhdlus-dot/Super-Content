@@ -780,26 +780,58 @@
 .remix-stage.is-landed {
   animation: land 0.45s var(--spring);
 }
-.remix-week {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+/* Dòng nguồn của khung: dải chân trang sổ, phủ dòng kẻ cho chữ nhỏ dễ đọc.
+   Khung thật dẫn video gốc làm bằng chứng, khung mẫu ghi rõ là mẫu. */
+.remix-source {
+  display: block;
+  margin: 6px -16px -14px -22px;
+  padding: 8px 16px 10px 22px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--r-md) var(--r-md);
+  background: var(--surface-2);
   color: var(--dim);
-  font-size: 0.74rem;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
-.remix-week span {
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+.remix-source a {
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 2px;
 }
-.remix-week em {
-  padding: 2px 8px;
+.remix-kind {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
   border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--dim);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+.remix-kind.is-real {
+  border-color: transparent;
   background: var(--gold-soft);
   color: var(--gold);
-  font-style: normal;
-  font-weight: 600;
+}
+.remix-stage.is-rolling .remix-source {
+  opacity: 0.35;
+}
+/* Kho khung thật lớn dần qua mỗi lượt nghiên cứu tuần. */
+.remix-pool {
+  margin: 0;
+  color: var(--dim);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+.remix-pool b {
+  color: var(--ink);
+  font-weight: 700;
 }
 
 @media (max-width: 1100px) {

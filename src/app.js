@@ -34,8 +34,8 @@ import { cloud, fetchVideos, saveVideo } from "./cloud.js";
 import { initResearch, showResearch, resetResearch } from "./research/ui.js";
 import { provenance, extensionCode, apiConfigured, loadResearch } from "./research/client.js";
 import { latestWeekly, weeklyTopics, nextRun } from "./research/weekly-ui.js";
-import { homeHTML, homeBriefHTML, topicCards, sparkHTML, remixWeekHTML, weekFramesOf, continueItem, STAGE_NAMES, relativeTime, snippet, researchMeta, wordCount, speakingTime } from "./home.js";
-import { dailySpark, remixTitle } from "./creative.js";
+import { homeHTML, homeBriefHTML, topicCards, sparkHTML, remixSourceHTML, remixPoolHTML, continueItem, STAGE_NAMES, relativeTime, snippet, researchMeta, wordCount, speakingTime } from "./home.js";
+import { dailySpark, remixTitle, framePool, realRemix, remixDeck, remixNotes } from "./creative.js";
 import { createPalette } from "./palette.js";
 import { motionOK, withTransition, countUp } from "./motion.js";
 import { extensionLastSeen } from "./research/personal-client.js";
@@ -156,6 +156,10 @@ let user = null,
   focusMode = false,
   sparkOffset = 0,
   remix = remixTitle(),
+  // Mượn khung: anh đã tự quay thì bản tin tải xong không đổi khung đang xem; túi xáo giữ thứ tự quay.
+  remixSpun = false,
+  remixBag = [],
+  remixAt = -1,
   homeWeekly = { scope: null, status: "idle", topics: [], next: nextRun(), at: 0 },
   homeLoad = 0,
   selected = new Set(),
@@ -381,12 +385,23 @@ async function loadHomeWeekly() {
   if (fresh) return;
   if (homeWeekly.scope !== owner) homeWeekly = { scope: owner, status: "loading", topics: [], next: nextRun(), at: 0 };
   const token = ++homeLoad;
+  let repaint = false;
   try {
     const data = await loadResearch(user);
     if (token !== homeLoad || scope !== owner) return;
     const proposals = data.proposals || [];
     const run = latestWeekly(proposals);
-    homeWeekly = { scope: owner, status: "ready", topics: weeklyTopics(proposals, run), runAt: run?.at || null, next: nextRun(), at: Date.now() };
+    homeWeekly = { scope: owner, status: "ready", topics: weeklyTopics(proposals, run), runAt: run?.at || null, pool: framePool(proposals), next: nextRun(), at: Date.now() };
+    remixBag = [];
+    // Anh chưa tự quay thì thẻ đứng ở khung thật mới nhất; đang đứng sẵn ở khung đó thì giữ nguyên tiêu đề.
+    if (!remixSpun) {
+      const newest = homeWeekly.pool.frames[0];
+      remixAt = newest ? 0 : -1;
+      if (newest ? !remix.real || remix.frame !== newest.frame : remix.real) {
+        remix = newest ? realRemix(newest) : remixTitle();
+        repaint = true;
+      }
+    }
   } catch {
     if (token !== homeLoad || scope !== owner) return;
     homeWeekly = { ...homeWeekly, scope: owner, status: "error", next: nextRun(), at: Date.now() };
@@ -396,12 +411,36 @@ async function loadHomeWeekly() {
     brief = document.querySelector("#home-brief");
   if (weekly) weekly.innerHTML = topicCards(homeWeekly);
   if (brief && !brief.contains(document.activeElement)) brief.innerHTML = homeBriefHTML(homeContext());
-  // Thẻ Mượn khung dựng trước khi bản tin tải xong: gắn "Khung tuần này" vào chỗ, không đụng nút đang bấm.
+  // Thẻ Mượn khung dựng trước khi bản tin tải xong: thay khung và dòng kho tại chỗ, không đụng nút đang bấm.
   const stage = document.querySelector(".remix-card .remix-stage");
   if (stage) {
-    stage.parentElement.querySelector(".remix-week")?.remove();
-    stage.insertAdjacentHTML("afterend", remixWeekHTML(weekFramesOf(homeWeekly.topics || [])));
+    if (repaint && !remixSpun) paintRemix(stage, remix);
+    stage.parentElement.querySelector(".remix-pool")?.remove();
+    stage.insertAdjacentHTML("afterend", remixPoolHTML(homeWeekly.status === "ready" ? homeWeekly.pool : null));
   }
+}
+function paintRemix(stage, item) {
+  stage.querySelector(".remix-frame").textContent = item.frame;
+  stage.querySelector(".remix-title").textContent = item.title;
+  stage.querySelector(".remix-source")?.remove();
+  stage.insertAdjacentHTML("beforeend", remixSourceHTML(item));
+}
+// Lượt quay kế tiếp: khung thật theo túi xáo; kho chưa có khung thật thì dùng khung mẫu.
+function drawRemix() {
+  const frames = (homeWeekly.scope === scope && homeWeekly.pool?.frames) || [];
+  if (!frames.length) {
+    remixAt = -1;
+    return remixTitle();
+  }
+  if (!remixBag.length) remixBag = remixDeck(frames.length, remixAt);
+  const i = remixBag.shift();
+  remixAt = i ?? -1;
+  return i == null ? remixTitle(Math.random, new Set(frames.map((f) => f.key))) : realRemix(frames[i]);
+}
+// Khung lướt qua lúc quay: lấy ngẫu nhiên trong kho thật nếu có, để hiệu ứng quay cũng là khung thật.
+function remixDraft() {
+  const frames = (homeWeekly.scope === scope && homeWeekly.pool?.frames) || [];
+  return frames.length ? realRemix(frames[Math.floor(Math.random() * frames.length)]) : remixTitle();
 }
 // Tia lửa: đổi câu hỏi tại chỗ, không dựng lại cả màn.
 function nextSpark() {
@@ -418,15 +457,15 @@ function nextSpark() {
 // Mượn khung: quay nhanh vài khung như máy đánh chữ rồi dừng ở khung mới.
 let remixTimer;
 function nextRemix() {
-  remix = remixTitle();
+  remixSpun = true;
+  remix = drawRemix();
   const stage = document.querySelector(".remix-stage");
   if (!stage) return;
   const frame = stage.querySelector(".remix-frame"),
     title = stage.querySelector(".remix-title");
   clearInterval(remixTimer);
   if (!motionOK()) {
-    frame.textContent = remix.frame;
-    title.textContent = remix.title;
+    paintRemix(stage, remix);
     return;
   }
   let spins = 0;
@@ -434,14 +473,13 @@ function nextRemix() {
   stage.classList.add("is-rolling");
   remixTimer = setInterval(() => {
     if (++spins < 9 && stage.isConnected) {
-      const draft = remixTitle();
+      const draft = remixDraft();
       frame.textContent = draft.frame;
       title.textContent = draft.title;
       return;
     }
     clearInterval(remixTimer);
-    frame.textContent = remix.frame;
-    title.textContent = remix.title;
+    paintRemix(stage, remix);
     stage.classList.remove("is-rolling");
     void stage.offsetWidth;
     stage.classList.add("is-landed");
@@ -777,6 +815,8 @@ function addModal(prefill = {}) {
     const submit = form.querySelector('[type="submit"]');
     submit.disabled = true;
     const video = { ...createVideo(title, user?.id), notes: content };
+    // Ý tưởng từ khung thật giữ link video gốc ở ô Tham khảo, bấm mở được.
+    if (prefill.source_url) video.source_url = prefill.source_url;
     try {
       await enqueue(video.id, () => video);
       const attach = pendingImages.splice(0);
@@ -1710,6 +1750,10 @@ async function changeSession(session) {
   if (!firstOpen) view = "home";
   syncMessage = "";
   homeWeekly = { scope: null, status: "idle", topics: [], next: nextRun(), at: 0 };
+  remix = remixTitle();
+  remixSpun = false;
+  remixBag = [];
+  remixAt = -1;
   await reload();
   if (dialog.open) dialog.close();
   render();
@@ -1833,7 +1877,7 @@ document.addEventListener("click", async (ev) => {
           nextRemix();
           break;
         case "remix-save":
-          addModal({ title: remix.title, content: `Khung gốc: ${remix.frame}\n\n`, focus: "title" });
+          addModal({ title: remix.title, content: remixNotes(remix), source_url: remix.real ? remix.source?.url : "", focus: "title" });
           break;
         case "quick-record": {
           if (!user) {

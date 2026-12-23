@@ -165,12 +165,117 @@ const capitalize = (s) => s.charAt(0).toLocaleUpperCase("vi") + s.slice(1);
 const pick = (list, r) =>
   list[Math.min(list.length - 1, Math.floor(r * list.length))];
 
-export function remixTitle(random = Math.random) {
-  const frame = pick(FRAMES, random());
+// skip: khóa (fold) của các khung thật đang có, để khung mẫu trùng khung thật không hiện lần nữa dưới nhãn "mẫu".
+export function remixTitle(random = Math.random, skip = null) {
+  const pool = skip?.size
+    ? FRAMES.filter((f) => !skip.has(frameKey(f.source)))
+    : FRAMES;
+  const frame = pick(pool.length ? pool : FRAMES, random());
   const slots = Object.fromEntries(
     Object.entries(SLOTS).map(([k, list]) => [k, pick(list, random())]),
   );
-  return { frame: frame.source, title: capitalize(frame.make(slots)) };
+  return {
+    frame: frame.source,
+    title: capitalize(frame.make(slots)),
+    real: false,
+  };
+}
+
+// Kho khung thật: khung tiêu đề (title_frame) và tiêu đề viết lại cho Champion (champion_titles)
+// mà AI đã rút ra cho video được đề xuất trong các lượt nghiên cứu. Chỉ gom lại dữ liệu đã có,
+// không gọi thêm AI. Khung trùng nhau (khác hoa thường, khoảng trắng, số gạch dưới) gộp làm một.
+const blank = (frame) =>
+  String(frame ?? "")
+    .replace(/_{2,}/g, "___")
+    .replace(/\s+/g, " ")
+    .trim();
+const clean = (text) =>
+  String(text ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+export const frameKey = (frame) => fold(blank(frame));
+const proposedAt = (p) =>
+  String(p?.analysis?.weekly_at || p?.proposed_at || p?.collected_at || "");
+export function framePool(proposals = []) {
+  const frames = new Map();
+  let videos = 0,
+    latest = "";
+  const newest = [...proposals].sort((a, b) =>
+    proposedAt(b).localeCompare(proposedAt(a)),
+  );
+  for (const p of newest) {
+    const a = p?.analysis || {};
+    const frame = blank(a.title_frame);
+    const titles = (Array.isArray(a.champion_titles) ? a.champion_titles : [])
+      .map(clean)
+      .filter(Boolean);
+    if (!frame || !titles.length) continue;
+    videos++;
+    if (proposedAt(p) > latest) latest = proposedAt(p);
+    const key = frameKey(frame);
+    if (!frames.has(key))
+      frames.set(key, { key, frame, titles: [], count: 0, source: null });
+    const entry = frames.get(key);
+    entry.count++;
+    for (const t of titles)
+      if (entry.titles.length < 6 && !entry.titles.includes(t))
+        entry.titles.push(t);
+    const ratio = Number(a.view_ratio);
+    const url =
+      String(p.data?.url || "") ||
+      (p.youtube_id ? `https://www.youtube.com/watch?v=${p.youtube_id}` : "");
+    const source = {
+      title: clean(p.data?.title),
+      channel: clean(p.data?.channel),
+      url: /^https:\/\//.test(url) ? url : "",
+      ratio: Number.isFinite(ratio) && ratio > 0 ? ratio : null,
+    };
+    // Khung gặp ở nhiều video thì dẫn video vượt mức thường nhiều nhất làm bằng chứng.
+    if (!entry.source || (source.ratio || 0) > (entry.source.ratio || 0))
+      entry.source = source;
+  }
+  return { frames: [...frames.values()], videos, latest };
+}
+// Một lượt hiện một khung thật, tiêu đề lấy ngẫu nhiên trong các tiêu đề AI đã gợi ý cho khung đó.
+export function realRemix(entry, random = Math.random) {
+  return {
+    frame: entry.frame,
+    title: capitalize(pick(entry.titles, random())),
+    real: true,
+    source: entry.source,
+    count: entry.count,
+  };
+}
+// Nội dung điền sẵn khi lưu khung thành ý tưởng: dòng khung gốc, khung thật thì thêm video gốc làm bằng chứng.
+export function remixNotes(remix) {
+  const lines = [`Khung gốc: ${remix.frame}`];
+  const s = remix.real ? remix.source || {} : {};
+  if (s.title) {
+    const facts = [
+      s.channel,
+      s.ratio
+        ? `gấp ${Number(s.ratio).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} lần mức thường của kênh`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(", ");
+    lines.push(
+      `Video gốc: ${s.title}${facts ? ` (${facts})` : ""}${s.url ? `: ${s.url}` : ""}`,
+    );
+  }
+  return `${lines.join("\n")}\n\n`;
+}
+// Túi xáo cho nút "Quay khung khác": mỗi khung thật ra một lần rồi mới lặp lại, không lặp ngay khung
+// đang hiện. Kho còn ít khung thật thì chèn thêm lượt khung mẫu (null) để mỗi lần quay vẫn thấy câu mới.
+export function remixDeck(count, current = -1, random = Math.random) {
+  const bag = [];
+  for (let i = 0; i < count; i++) if (i !== current) bag.push(i);
+  while (bag.length < 5) bag.push(null);
+  for (let i = bag.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [bag[i], bag[j]] = [bag[j], bag[i]];
+  }
+  return bag;
 }
 
 // Mỗi ngày một tia lửa cố định, để mở app nhiều lần trong ngày vẫn thấy cùng một câu.
